@@ -818,10 +818,18 @@ object GameManager {
         return game
     }
 
-    fun createStartingDeck(): MutableList<Card> {
+    fun createStartingDeck(
+        useIndividualTavern: Boolean = false
+    ): MutableList<Card> {
         val deck = mutableListOf(
             CardCatalog.getCard(CardId.COLLECTOR),
-            CardCatalog.getCard(CardId.COLLECTOR),
+            CardCatalog.getCard(
+                if (useIndividualTavern) {
+                    CardId.COLLECTOR_RECYCLE
+                } else {
+                    CardId.COLLECTOR
+                }
+            ),
             CardCatalog.getCard(CardId.WARRIOR),
             CardCatalog.getCard(CardId.CURSED),
             CardCatalog.getCard(CardId.HEALER)

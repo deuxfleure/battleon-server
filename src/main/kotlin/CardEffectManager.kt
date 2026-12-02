@@ -732,7 +732,9 @@ object CardEffectManager {
 
         // MUSICIEN — tant qu'il est en Embuscade,
         // les Collecteurs du propriétaire gagnent +1 Force par Musicien.
-        if (card.id == CardId.COLLECTOR) {
+        if (card.id == CardId.COLLECTOR ||
+            card.id == CardId.COLLECTOR_RECYCLE
+        ) {
             totalPower += countMusicienCollectorBonus(
                 game = game,
                 isPlayer = isPlayer

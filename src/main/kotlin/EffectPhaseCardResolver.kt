@@ -41,6 +41,29 @@ object EffectPhaseCardResolver {
                 )
             }
 
+            CardId.COLLECTOR,
+            CardId.COLLECTOR_RECYCLE,
+            CardId.ROIBAMBOU,
+            CardId.ECUMEDESMERS,
+            CardId.DUC -> {
+                val goldGain = if (currentCard.id == CardId.DUC) 2 else 1
+                if (ownerIsPlayer) {
+                    game.copy(playerGold = game.playerGold + goldGain, infoMessage = null)
+                } else {
+                    game.copy(opponentGold = game.opponentGold + goldGain, infoMessage = null)
+                }
+            }
+
+            CardId.PYROMANCIEN,
+            CardId.JONGLEURDEJANTE -> {
+                val explosiveDamage = if (currentCard.id == CardId.JONGLEURDEJANTE) 2 else 1
+                if (ownerIsPlayer) {
+                    game.copy(opponentHp = maxOf(0, game.opponentHp - explosiveDamage), infoMessage = null)
+                } else {
+                    game.copy(playerHp = maxOf(0, game.playerHp - explosiveDamage), infoMessage = null)
+                }
+            }
+
             CardId.CURSED,
             CardId.SQUELETTE_HANTE -> {
                 CardEffectManager.discardTopCardWithReshuffleIfNeeded(
@@ -364,32 +387,7 @@ object EffectPhaseCardResolver {
                 }
             }
 
-            else -> {
-                val effectResult = applyCardEffect(
-                    effectOwnerIsPlayer = ownerIsPlayer,
-                    cardId = currentCard.id,
-                    playerHp = game.playerHp,
-                    opponentHp = game.opponentHp,
-                    playerGold = game.playerGold,
-                    opponentGold = game.opponentGold,
-                    playerDeck = game.playerDeck,
-                    opponentDeck = game.opponentDeck,
-                    playerDiscard = game.playerDiscard,
-                    opponentDiscard = game.opponentDiscard
-                )
-
-                game.copy(
-                    playerHp = effectResult.playerHp,
-                    opponentHp = effectResult.opponentHp,
-                    playerGold = effectResult.playerGold,
-                    opponentGold = effectResult.opponentGold,
-                    playerDeck = effectResult.playerDeck,
-                    opponentDeck = effectResult.opponentDeck,
-                    playerDiscard = effectResult.playerDiscard,
-                    opponentDiscard = effectResult.opponentDiscard,
-                    infoMessage = null
-                )
-            }
+            else -> game.copy(infoMessage = null)
         }
     }
 }
