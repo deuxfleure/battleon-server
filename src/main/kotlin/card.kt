@@ -8,6 +8,7 @@ enum class CardId {
     // cartes de base
     // =====================================================
     COLLECTOR,
+    COLLECTOR_RECYCLE,
     WARRIOR,
     CURSED,
     HEALER,
