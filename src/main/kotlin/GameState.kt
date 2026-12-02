@@ -536,4 +536,11 @@ data class GameState(
     val playerCardEffectsBlockedByAmbush: Boolean = false,
     val opponentCardEffectsBlockedByAmbush: Boolean = false,
 
+    // =========================================================
+    // 20. TAVERN TYPE AND INDIVIDUAL TAVERNS
+    // =========================================================
+    val tavernType: TavernType = TavernType.SHARED,
+    val playerTavern: IndividualTavern? = null,
+    val opponentTavern: IndividualTavern? = null,
+
 )

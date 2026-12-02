@@ -173,6 +173,45 @@ object PaquetService {
     }
 
     // =====================================================
+    // PREPARATION D'UN PAQUET POUR LE COMBAT
+    // =====================================================
+
+    fun getPaquetCardsForCombat(
+        userId: Int,
+        slotNumber: Int,
+        ranked: Boolean
+    ): List<Card> {
+
+        require(PaquetRules.isValidSlotNumber(slotNumber)) {
+            "INVALID_SLOT_NUMBER"
+        }
+
+        val slot = getPaquetSlots(userId)
+            .firstOrNull { it.slotNumber == slotNumber }
+            ?: error("SLOT_NOT_FOUND")
+
+        require(slot.isUnlocked) {
+            "SLOT_LOCKED"
+        }
+
+        val isValid = if (ranked) {
+            slot.validation.rankedReady
+        } else {
+            slot.validation.standardReady
+        }
+
+        require(isValid) {
+            "INVALID_PAQUET"
+        }
+
+        return slot.paquetCards.flatMap { entry ->
+            List(entry.quantity) {
+                CardCatalog.getCard(entry.cardId)
+            }
+        }
+    }
+
+    // =====================================================
     // SAUVEGARDE D'UN PAQUET
     // =====================================================
 
