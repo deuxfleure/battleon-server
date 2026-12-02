@@ -539,6 +539,106 @@ object GameManager {
         games[game.gameId] = game
         return game
     }
+
+    // =========================================================
+// CREATION D'UNE PARTIE DECKBUILDING / CLASSEE
+// =========================================================
+
+    fun createDeckbuildingGame(
+        playerUserId: Int,
+        playerName: String,
+        playerPaquetCards: List<Card>,
+        playerOwnedCopies: Map<CardId, Int>,
+
+        opponentUserId: Int,
+        opponentName: String,
+        opponentPaquetCards: List<Card>,
+        opponentOwnedCopies: Map<CardId, Int>
+
+    ): GameState {
+
+        val playerTavern = IndividualTavernManager.initialize(
+            playerPaquetCards
+        )
+
+        val opponentTavern = IndividualTavernManager.initialize(
+            opponentPaquetCards
+        )
+
+        val playerSpiderCardIds = createPersonalSpiderPool(
+            playerOwnedCopies
+        )
+
+        val opponentSpiderCardIds = createPersonalSpiderPool(
+            opponentOwnedCopies
+        )
+
+        val now = System.currentTimeMillis()
+
+        val game = GameState(
+            gameId = UUID.randomUUID().toString(),
+            mode = "DUEL",
+
+            turnNumber = 0,
+            phase = TurnPhase.PRE_START,
+
+            playerLastSeenAtMillis = now,
+            opponentLastSeenAtMillis = now,
+
+            playerName = playerName,
+            opponentName = opponentName,
+
+            playerUserId = playerUserId,
+            opponentUserId = opponentUserId,
+
+            playerHp = 20,
+            opponentHp = 20,
+            playerGold = 1,
+            opponentGold = 1,
+
+            playerDeck = createStartingDeck(
+                useIndividualTavern = true
+            ),
+
+            opponentDeck = createStartingDeck(
+                useIndividualTavern = true
+            ),
+
+            playerDiscard = emptyList(),
+            opponentDiscard = emptyList(),
+
+            shopEntries = emptyList(),
+
+            tavernType = TavernType.INDIVIDUAL,
+            playerTavern = playerTavern,
+            opponentTavern = opponentTavern,
+
+            playerAvailableSpiderCardIds = playerSpiderCardIds,
+            opponentAvailableSpiderCardIds = opponentSpiderCardIds
+        )
+
+        games[game.gameId] = game
+
+        return game
+    }
+
+    // =========================================================
+    // CREATION D'UN POOL PERSONNEL D'ARAIGNEES
+    // =========================================================
+
+    private fun createPersonalSpiderPool(
+        ownedCopies: Map<CardId, Int>
+    ): List<CardId> {
+
+        return ownedCopies
+            .filter { (cardId, quantity) ->
+                quantity > 0 &&
+                        CardCatalog.getCard(cardId).isSpider
+            }
+            .flatMap { (cardId, quantity) ->
+                List(quantity) { cardId }
+            }
+    }
     fun createSeasonGame(
         playerUserId: Int,
         playerName: String,
