@@ -42,7 +42,6 @@ object CardSetCatalog {
                 CardId.ONIFLEAUDEGIVRE,
                 CardId.ENRAGE,
                 CardId.OEIL,
-                CardId.BATARD,
                 CardId.CONTAGIEUX,
                 CardId.DEVOREURDESPOIRS,
                 CardId.GARDEVAUDOU,
@@ -53,7 +52,6 @@ object CardSetCatalog {
 
                 // HUMAINS
                 CardId.EVEQUE,
-                CardId.EXPERIENCEDELABORATOIRE,
                 CardId.SOURNOISE,
                 CardId.CANONNIER,
                 CardId.DISCIPLEDELAFLAMME,
@@ -69,7 +67,9 @@ object CardSetCatalog {
                 CardId.REINEARAIGNEE,
                 CardId.GARDIENSACRE,
                 CardId.EMPOISONNEUSE,
-                CardId.PALADIN
+                CardId.PALADIN,
+                CardId.EXPERIENCEDELABORATOIRE,
+                CardId.BATARD,
             )
         ),
 
@@ -85,7 +85,7 @@ object CardSetCatalog {
                 CardId.VISIONPERCANTE,
                 CardId.LAMEERRANTE,
                 CardId.LYCANTHROPE,
-                CardId.MOUCHERON
+                CardId.MOUCHERON,
             ),
 
             rareCards = listOf(

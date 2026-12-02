@@ -34,7 +34,7 @@ object CardCatalog {
         Card(CardId.GRACIEUSEROBUSTE, 7, 5,CardFaction.BEAST, purchaseLimit = null,false,false,false,false),
         Card(CardId.ROIBAMBOU, 5, 5,CardFaction.BEAST, purchaseLimit = null,false,false,false,false),
         Card(CardId.SANGUINAIRE, 10, 6,CardFaction.BEAST, purchaseLimit = null,false,false,false,false),
-        Card(CardId.VIOLENT, 6, 7,CardFaction.BEAST, purchaseLimit = null,false,false,false,false),
+        Card(CardId.VIOLENT, 6, 7,CardFaction.BEAST, purchaseLimit = 1,false,false,false,false),
 
         Card(CardId.DANSEUSEMACABRE, 3, 3,CardFaction.DEMON, purchaseLimit = null,false,false,false,false),
         Card(CardId.DEVINDESTENEBRES, 3, 2,CardFaction.DEMON, purchaseLimit = null,false,false,false,false),
@@ -105,7 +105,7 @@ object CardCatalog {
 
         Card(CardId.ENIGME, 2, 3, CardFaction.BEAST, purchaseLimit = null, false, false, false, false),
         Card(CardId.LAMEERRANTE, 3, 3, CardFaction.HUMAN, purchaseLimit = null, false, false, false,false),
-        Card(CardId.VISIONPERCANTE, 5, 4, CardFaction.BEAST, purchaseLimit = null, false, false, false, false),
+        Card(CardId.VISIONPERCANTE, 4, 4, CardFaction.BEAST, purchaseLimit = null, false, false, false, false),
         Card(CardId.LYCANTHROPE, 3, 4, CardFaction.HUMAN, purchaseLimit = null, false, false, false, false),
         Card(CardId.MOUCHERON, 1, 2, CardFaction.DEMON, purchaseLimit = null, true, false, false, false),
         Card(CardId.SEIGNEURVAMPIRE, 7, 7, CardFaction.DEMON, purchaseLimit = null, false, false, false, false),
