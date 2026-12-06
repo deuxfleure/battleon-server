@@ -2953,6 +2953,7 @@ object GameManager {
             opponentShopStatus = ShopPurchaseStatus.NONE,
             shopPriorityPlayerFirst = null,
             currentShopBuyerIsPlayer = null,
+            shopRoundState = ShopRoundState.IDLE,
             playerPassedShop = false,
             opponentPassedShop = false
         )
@@ -3572,6 +3573,10 @@ object GameManager {
 
         val game = games[gameId] ?: return@withGameLock null
 
+        if (game.shopRoundState != ShopRoundState.IDLE) {
+            return@withGameLock game
+        }
+
         val purchaseSlotIndex =
             if (game.tavernType == TavernType.INDIVIDUAL) {
                 slotIndex
@@ -3698,6 +3703,10 @@ object GameManager {
 
         val game = games[gameId] ?: return@withGameLock null
 
+        if (game.shopRoundState != ShopRoundState.IDLE) {
+            return@withGameLock game
+        }
+
         val updatedGame = if (isPlayer) {
             game.copy(
                 playerPassedShop = true,
@@ -3733,6 +3742,7 @@ object GameManager {
             phase = TurnPhase.SHOP_RESOLUTION,
             shopPriorityPlayerFirst = playerFirst,
             currentShopBuyerIsPlayer = playerFirst,
+            shopRoundState = ShopRoundState.IDLE,
             playerPassedShop = false,
             opponentPassedShop = false,
             trainingAiShopFailureCount = 0,

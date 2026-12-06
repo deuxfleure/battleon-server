@@ -479,6 +479,8 @@ data class GameState(
     val shopPriorityPlayerFirst: Boolean? = null,
     val currentShopBuyerIsPlayer: Boolean? = null,
 
+    val shopRoundState: ShopRoundState = ShopRoundState.IDLE,
+
     val playerPassedShop: Boolean = false,
     val opponentPassedShop: Boolean = false,
 
@@ -549,3 +551,10 @@ data class GameState(
     val opponentTavern: IndividualTavern? = null,
 
 )
+
+@Serializable
+enum class ShopRoundState {
+    IDLE,
+    FIRST_PURCHASE,
+    SECOND_PURCHASE
+}
