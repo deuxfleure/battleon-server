@@ -2163,7 +2163,10 @@ object CardEffectManager {
             // -------------------------------------------------
             "OEUF_ARAIGNEE_CHOICE" -> {
 
-                if (!choice.startsWith("SPIDER:")) {
+                if (
+                    !choice.startsWith("SPIDER:") ||
+                    choice !in pendingChoice.options
+                ) {
                     return game.copy(infoMessage = "Choix invalide")
                 }
 

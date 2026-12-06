@@ -269,15 +269,8 @@ object GameManager {
             ?.id
             ?.name
 
-        val availableSpiderCardIds = ownedCardIds.mapNotNull { cardId ->
-            try {
-                CardId.valueOf(cardId)
-            } catch (_: Exception) {
-                null
-            }
-        }.filter { cardId ->
-            CardCatalog.getCard(cardId).isSpider
-        }
+        val availableSpiderCardIds =
+            createPersonalSpiderPool(ownedCardIds)
 
         val game = GameState(
 
@@ -362,15 +355,8 @@ object GameManager {
             ?.card
             ?.id
             ?.name
-        val availableSpiderCardIds = ownedCardIds.mapNotNull { cardId ->
-            try {
-                CardId.valueOf(cardId)
-            } catch (_: Exception) {
-                null
-            }
-        }.filter { cardId ->
-            CardCatalog.getCard(cardId).isSpider
-        }
+        val availableSpiderCardIds =
+            createPersonalSpiderPool(ownedCardIds)
 
         val game = GameState(
             gameId = UUID.randomUUID().toString(),
@@ -453,18 +439,11 @@ object GameManager {
             opponentOwnedCardIds = opponentOwnedCardIds
         )
 
-        val sharedSpiderCardIds = playerOwnedCardIds
-            .intersect(opponentOwnedCardIds.toSet())
-            .mapNotNull { cardId ->
-                try {
-                    CardId.valueOf(cardId)
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            .filter { cardId ->
-                CardCatalog.getCard(cardId).isSpider
-            }
+        val playerSpiderCardIds =
+            createPersonalSpiderPool(playerOwnedCardIds)
+
+        val opponentSpiderCardIds =
+            createPersonalSpiderPool(opponentOwnedCardIds)
 
         val game = GameState(
             gameId = UUID.randomUUID().toString(),
@@ -515,8 +494,8 @@ object GameManager {
             delayedEffects = emptyList(),
 
             shopEntries = shopEntries,
-            playerAvailableSpiderCardIds = sharedSpiderCardIds,
-            opponentAvailableSpiderCardIds = sharedSpiderCardIds,
+            playerAvailableSpiderCardIds = playerSpiderCardIds,
+            opponentAvailableSpiderCardIds = opponentSpiderCardIds,
 
             playerPurchasedCardCounts = emptyMap(),
             opponentPurchasedCardCounts = emptyMap(),
@@ -633,12 +612,32 @@ object GameManager {
         return ownedCopies
             .filter { (cardId, quantity) ->
                 quantity > 0 &&
+                        cardId != CardId.OEUFDARAIGNEE &&
                         CardCatalog.getCard(cardId).isSpider
             }
-            .flatMap { (cardId, quantity) ->
-                List(quantity) { cardId }
-            }
+            .keys
+            .toList()
     }
+
+    private fun createPersonalSpiderPool(
+        ownedCardIds: List<String>
+    ): List<CardId> {
+
+        return ownedCardIds
+            .mapNotNull { cardId ->
+                try {
+                    CardId.valueOf(cardId)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            .filter { cardId ->
+                cardId != CardId.OEUFDARAIGNEE &&
+                        CardCatalog.getCard(cardId).isSpider
+            }
+            .distinct()
+    }
+
     fun createSeasonGame(
         playerUserId: Int,
         playerName: String,
@@ -657,18 +656,11 @@ object GameManager {
             mercenaryDeck = mercenaryDeck
         )
 
-        val sharedSpiderCardIds = playerOwnedCardIds
-            .intersect(opponentOwnedCardIds.toSet())
-            .mapNotNull { cardId ->
-                try {
-                    CardId.valueOf(cardId)
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            .filter { cardId ->
-                CardCatalog.getCard(cardId).isSpider
-            }
+        val playerSpiderCardIds =
+            createPersonalSpiderPool(playerOwnedCardIds)
+
+        val opponentSpiderCardIds =
+            createPersonalSpiderPool(opponentOwnedCardIds)
 
         val game = GameState(
             gameId = UUID.randomUUID().toString(),
@@ -722,8 +714,8 @@ object GameManager {
 
             delayedEffects = emptyList(),
 
-            playerAvailableSpiderCardIds = sharedSpiderCardIds,
-            opponentAvailableSpiderCardIds = sharedSpiderCardIds,
+            playerAvailableSpiderCardIds = playerSpiderCardIds,
+            opponentAvailableSpiderCardIds = opponentSpiderCardIds,
 
             playerPurchasedCardCounts = emptyMap(),
             opponentPurchasedCardCounts = emptyMap(),
@@ -824,17 +816,8 @@ object GameManager {
 
         val shopEntries = createSoloShop(config)
 
-        val playerSpiderCardIds = ownedCardIds
-            .mapNotNull { cardId ->
-                try {
-                    CardId.valueOf(cardId)
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            .filter { cardId ->
-                CardCatalog.getCard(cardId).isSpider
-            }
+        val playerSpiderCardIds =
+            createPersonalSpiderPool(ownedCardIds)
 
         val opponentSpiderCardIds =
             config.aiSpiderCardIds ?: playerSpiderCardIds
