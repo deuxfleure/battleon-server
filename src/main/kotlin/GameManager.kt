@@ -3495,6 +3495,9 @@ object GameManager {
 
         val firstIsPlayer = game.shopPriorityPlayerFirst ?: true
 
+        val usesSharedTavern =
+            game.tavernType == TavernType.SHARED
+
         var workingGame = game
 
         if (firstIsPlayer) {
@@ -3510,7 +3513,7 @@ object GameManager {
                 workingGame = tryResolvePendingPurchase(
                     workingGame,
                     isPlayer = false,
-                    snipedByPriority = true
+                    snipedByPriority = usesSharedTavern
                 )
             }
 
@@ -3527,7 +3530,7 @@ object GameManager {
                 workingGame = tryResolvePendingPurchase(
                     workingGame,
                     isPlayer = true,
-                    snipedByPriority = true
+                    snipedByPriority = usesSharedTavern
                 )
             }
         }
