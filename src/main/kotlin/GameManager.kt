@@ -3207,12 +3207,26 @@ object GameManager {
             }
         }
 
-        val entry = getShopEntryByCardId(game, pendingCardId)
+        val pendingSlotIndex = if (isPlayer) {
+            game.playerPendingShopPurchaseSlotIndex
+        } else {
+            game.opponentPendingShopPurchaseSlotIndex
+        }
+
+        val entry = getShopPurchaseEntry(
+            game = game,
+            cardId = pendingCardId,
+            isPlayer = isPlayer,
+            slotIndex = pendingSlotIndex
+        )
 
         if (entry == null || entry.copiesRemaining <= 0) {
 
             val failedStatus =
-                if (snipedByPriority) {
+                if (
+                    game.tavernType == TavernType.SHARED &&
+                    snipedByPriority
+                ) {
                     ShopPurchaseStatus.PURCHASE_SNIPED_BY_PRIORITY
                 } else {
                     ShopPurchaseStatus.INVALID_OUT_OF_STOCK
@@ -3314,7 +3328,45 @@ object GameManager {
             }
         }
 
-        val afterCountIncrement = incrementPurchaseCount(game, pendingCardId, isPlayer)
+        val afterTavernPurchase =
+            if (game.tavernType == TavernType.INDIVIDUAL) {
+
+                val slotIndex = pendingSlotIndex ?: return game
+
+                if (isPlayer) {
+
+                    val tavern = game.playerTavern ?: return game
+
+                    game.copy(
+                        playerTavern =
+                            IndividualTavernManager.removePurchasedCard(
+                                tavern = tavern,
+                                slotIndex = slotIndex
+                            )
+                    )
+
+                } else {
+
+                    val tavern = game.opponentTavern ?: return game
+
+                    game.copy(
+                        opponentTavern =
+                            IndividualTavernManager.removePurchasedCard(
+                                tavern = tavern,
+                                slotIndex = slotIndex
+                            )
+                    )
+                }
+
+            } else {
+                game
+            }
+
+        val afterCountIncrement = incrementPurchaseCount(
+            afterTavernPurchase,
+            pendingCardId,
+            isPlayer
+        )
 
         val afterPurchaseWithoutLog = if (isPlayer) {
             afterCountIncrement.copy(
@@ -3325,11 +3377,13 @@ object GameManager {
                 playerBoughtSeasonMercenary =
                     if (boughtCardIsSeasonMercenary) true else game.playerBoughtSeasonMercenary,
                 playerShopStatus = ShopPurchaseStatus.PURCHASE_COMPLETED,
-                playerPendingShopPurchaseCardId = null
+                playerPendingShopPurchaseCardId = null,
+                playerPendingShopPurchaseSlotIndex = null
             )
         } else {
             val shouldKeepAiTarget =
-                game.mode == "TRAINING" || game.mode == "SOLO"
+                game.tavernType == TavernType.SHARED &&
+                        (game.mode == "TRAINING" || game.mode == "SOLO")
 
             afterCountIncrement.copy(
                 opponentGold = game.opponentGold - effectiveCost,
@@ -3339,6 +3393,7 @@ object GameManager {
                 opponentBoughtSeasonMercenary =
                     if (boughtCardIsSeasonMercenary) true else game.opponentBoughtSeasonMercenary,
                 opponentShopStatus = ShopPurchaseStatus.PURCHASE_COMPLETED,
+                opponentPendingShopPurchaseSlotIndex = null,
                 opponentPendingShopPurchaseCardId = if (shouldKeepAiTarget) {
                     chooseRandomShopTargetCardId(
                         game = afterCountIncrement.copy(
