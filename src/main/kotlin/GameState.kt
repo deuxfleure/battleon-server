@@ -556,5 +556,6 @@ data class GameState(
 enum class ShopRoundState {
     IDLE,
     FIRST_PURCHASE,
-    SECOND_PURCHASE
+    SECOND_PURCHASE,
+    FINISHING
 }

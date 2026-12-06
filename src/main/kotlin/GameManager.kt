@@ -3494,6 +3494,10 @@ object GameManager {
 
     private fun resolveShopRound(game: GameState): GameState {
 
+        if (game.pendingChoice != null) {
+            return game
+        }
+
         val firstIsPlayer = game.shopPriorityPlayerFirst ?: true
 
         val usesSharedTavern =
@@ -3501,42 +3505,102 @@ object GameManager {
 
         var workingGame = game
 
-        if (firstIsPlayer) {
+        if (workingGame.shopRoundState == ShopRoundState.IDLE) {
+            workingGame = workingGame.copy(
+                shopRoundState = ShopRoundState.FIRST_PURCHASE
+            )
+        }
 
-            if (!workingGame.playerPassedShop) {
+        if (workingGame.shopRoundState == ShopRoundState.FIRST_PURCHASE) {
+
+            val firstPlayerPassed = if (firstIsPlayer) {
+                workingGame.playerPassedShop
+            } else {
+                workingGame.opponentPassedShop
+            }
+
+            if (!firstPlayerPassed) {
                 workingGame = tryResolvePendingPurchase(
                     workingGame,
-                    isPlayer = true
+                    isPlayer = firstIsPlayer
                 )
             }
 
-            if (!workingGame.opponentPassedShop) {
-                workingGame = tryResolvePendingPurchase(
-                    workingGame,
-                    isPlayer = false,
-                    snipedByPriority = usesSharedTavern
-                )
-            }
+            workingGame = workingGame.copy(
+                shopRoundState = ShopRoundState.SECOND_PURCHASE
+            )
 
-        } else {
-
-            if (!workingGame.opponentPassedShop) {
-                workingGame = tryResolvePendingPurchase(
-                    workingGame,
-                    isPlayer = false
-                )
-            }
-
-            if (!workingGame.playerPassedShop) {
-                workingGame = tryResolvePendingPurchase(
-                    workingGame,
-                    isPlayer = true,
-                    snipedByPriority = usesSharedTavern
-                )
+            if (workingGame.pendingChoice != null) {
+                return workingGame
             }
         }
 
+        if (workingGame.shopRoundState == ShopRoundState.SECOND_PURCHASE) {
+
+            val secondPlayerPassed = if (firstIsPlayer) {
+                workingGame.opponentPassedShop
+            } else {
+                workingGame.playerPassedShop
+            }
+
+            if (!secondPlayerPassed) {
+                workingGame = tryResolvePendingPurchase(
+                    workingGame,
+                    isPlayer = !firstIsPlayer,
+                    snipedByPriority = usesSharedTavern
+                )
+            }
+
+            workingGame = workingGame.copy(
+                shopRoundState = ShopRoundState.FINISHING
+            )
+        }
+
+        if (
+            workingGame.shopRoundState == ShopRoundState.FINISHING &&
+            workingGame.pendingChoice == null
+        ) {
+            workingGame = workingGame.copy(
+                shopRoundState = ShopRoundState.IDLE
+            )
+        }
+
         return workingGame
+    }
+
+    private fun continueShopRound(game: GameState): GameState {
+
+        var workingGame = game
+
+        while (workingGame.shopRoundState != ShopRoundState.IDLE) {
+
+            if (workingGame.pendingChoice != null) {
+
+                workingGame = resolveAiPendingChoiceIfNeeded(
+                    workingGame
+                )
+
+                if (workingGame.pendingChoice != null) {
+                    return workingGame
+                }
+            }
+
+            workingGame = resolveShopRound(workingGame)
+        }
+
+        workingGame = handleAiShopPurchaseFailure(workingGame)
+
+        return if (haveBothPlayersPassedShop(workingGame)) {
+            workingGame.copy(
+                phase = TurnPhase.END_TURN,
+                infoMessage = "Fin de la phase d'achat"
+            )
+        } else {
+            workingGame.copy(
+                phase = TurnPhase.SHOP_RESOLUTION,
+                infoMessage = "Phase d'achat en cours"
+            )
+        }
     }
 
     private fun handleAiShopPurchaseFailure(game: GameState): GameState {
@@ -4755,59 +4819,50 @@ object GameManager {
 
                 var workingGame = game
 
-                if (haveBothPlayersPassedShop(workingGame)) {
-                    updatedGame = workingGame.copy(
-                        phase = TurnPhase.END_TURN,
-                        infoMessage = "Fin de la phase d'achat"
-                    )
+                if (workingGame.shopRoundState != ShopRoundState.IDLE) {
+
+                    // Un cycle est déjà engagé :
+                    // reprise sans nouvelle validation des intentions.
+                    updatedGame = continueShopRound(workingGame)
+
+                } else if (workingGame.pendingChoice != null) {
+
+                    updatedGame = workingGame
 
                 } else {
 
-                    // IA d'entraînement temporaire :
-                    // si l'adversaire n'a pas encore d'intention, il s'en donne une.
-                    if (isAiControlledOpponent(workingGame)) {
-                        workingGame = assignAiShopIntentIfNeeded(workingGame)
+                    if (
+                        !haveBothPlayersPassedShop(workingGame) &&
+                        isAiControlledOpponent(workingGame)
+                    ) {
+                        workingGame = assignAiShopIntentIfNeeded(
+                            workingGame
+                        )
                     }
 
-                    if (haveBothPlayersPassedShop(workingGame)) {
-                        updatedGame = workingGame.copy(
-                            phase = TurnPhase.END_TURN,
-                            infoMessage = "Fin de la phase d'achat"
-                        )
+                    updatedGame = when {
 
-                    } else if (!isShopRoundReadyToResolve(workingGame)) {
-                        updatedGame = workingGame.copy(
-                            phase = TurnPhase.SHOP_RESOLUTION,
-                            infoMessage = "Phase d'achat : en attente des choix"
-                        )
-
-                    } else {
-                        updatedGame = handleAiShopPurchaseFailure(
-                            resolveShopRound(workingGame)
-                        )
-
-                        if (updatedGame.pendingChoice != null) {
-                            updatedGame = resolveAiPendingChoiceIfNeeded(updatedGame)
-
-                            if (updatedGame.pendingChoice != null) {
-                                updatedGame = updatedGame.copy(
-                                    phase = TurnPhase.SHOP_RESOLUTION,
-                                    infoMessage = null
-                                )
-                                games[gameId] = updatedGame
-                                return@withGameLock updatedGame
-                            }
-                        }
-
-                        if (haveBothPlayersPassedShop(updatedGame)) {
-                            updatedGame = updatedGame.copy(
+                        haveBothPlayersPassedShop(workingGame) -> {
+                            workingGame.copy(
                                 phase = TurnPhase.END_TURN,
                                 infoMessage = "Fin de la phase d'achat"
                             )
-                        } else {
-                            updatedGame = updatedGame.copy(
+                        }
+
+                        !isShopRoundReadyToResolve(workingGame) -> {
+                            workingGame.copy(
                                 phase = TurnPhase.SHOP_RESOLUTION,
-                                infoMessage = "Phase d'achat en cours"
+                                infoMessage =
+                                    "Phase d'achat : en attente des choix"
+                            )
+                        }
+
+                        else -> {
+                            continueShopRound(
+                                workingGame.copy(
+                                    shopRoundState =
+                                        ShopRoundState.FIRST_PURCHASE
+                                )
                             )
                         }
                     }
@@ -5032,6 +5087,16 @@ object GameManager {
                 game = updatedGame,
                 owner = activeScryBeforeResolution.resolver
             )
+        }
+
+        // Reprise automatique d'un cycle d'achat interrompu
+        // par un ou plusieurs choix interactifs.
+        if (
+            updatedGame.phase == TurnPhase.SHOP_RESOLUTION &&
+            updatedGame.shopRoundState != ShopRoundState.IDLE &&
+            updatedGame.pendingChoice == null
+        ) {
+            updatedGame = continueShopRound(updatedGame)
         }
 
         games[gameId] = updatedGame
