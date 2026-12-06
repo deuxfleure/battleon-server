@@ -1430,6 +1430,48 @@ object CardEffectManager {
         )
     }
 
+    // =========================================================
+// RECYCLER
+// =========================================================
+
+    fun buildRecyclePendingChoice(
+        game: GameState,
+        owner: ChoiceOwner,
+        sourceId: CardId
+    ): PendingChoice? {
+
+        if (game.tavernType != TavernType.INDIVIDUAL) {
+            return null
+        }
+
+        val tavern = if (owner == ChoiceOwner.PLAYER) {
+            game.playerTavern
+        } else {
+            game.opponentTavern
+        } ?: return null
+
+        val options = tavern.slots.mapIndexedNotNull { index, slot ->
+
+            if (slot.isAvailable && slot.card != null) {
+                "RECYCLE:$index"
+            } else {
+                null
+            }
+        }
+
+        if (options.isEmpty()) {
+            return null
+        }
+
+        return PendingChoice(
+            type = "RECYCLE_CHOICE",
+            cardId = sourceId.name,
+            options = options + "PASS",
+            message = "Choisissez une carte de votre taverne à recycler, ou passez.",
+            owner = owner
+        )
+    }
+
     fun buildMagePendingChoice(
         owner: ChoiceOwner
     ): PendingChoice{
