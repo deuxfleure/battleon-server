@@ -2862,19 +2862,69 @@ object GameManager {
         )
     }
 
+    private fun getShopPurchaseEntry(
+        game: GameState,
+        cardId: String,
+        isPlayer: Boolean,
+        slotIndex: Int?
+    ): ShopEntry? {
+
+        if (game.tavernType == TavernType.SHARED) {
+            return getShopEntryByCardId(game, cardId)
+        }
+
+        val tavern = if (isPlayer) {
+            game.playerTavern
+        } else {
+            game.opponentTavern
+        }
+
+        if (tavern == null || slotIndex == null) {
+            return null
+        }
+
+        val card = IndividualTavernManager.getAvailableCard(
+            tavern = tavern,
+            slotIndex = slotIndex
+        ) ?: return null
+
+        if (card.id.name != cardId) {
+            return null
+        }
+
+        return ShopEntry(
+            card = card,
+            copiesRemaining = 1
+        )
+    }
+
     private fun evaluatePendingShopPurchaseStatus(
         game: GameState,
         cardId: String?,
-        isPlayer: Boolean
+        isPlayer: Boolean,
+        slotIndex: Int? = if (isPlayer) {
+            game.playerPendingShopPurchaseSlotIndex
+        } else {
+            game.opponentPendingShopPurchaseSlotIndex
+        }
     ): ShopPurchaseStatus {
+
         if (cardId == null) {
             return ShopPurchaseStatus.NONE
         }
 
-        val entry = getShopEntryByCardId(game, cardId)
-            ?: return ShopPurchaseStatus.INVALID_OUT_OF_STOCK
+        val entry = getShopPurchaseEntry(
+            game = game,
+            cardId = cardId,
+            isPlayer = isPlayer,
+            slotIndex = slotIndex
+        ) ?: return ShopPurchaseStatus.INVALID_OUT_OF_STOCK
 
-        val ownerGold = if (isPlayer) game.playerGold else game.opponentGold
+        val ownerGold = if (isPlayer) {
+            game.playerGold
+        } else {
+            game.opponentGold
+        }
 
         val effectiveCost = getEffectiveShopPurchaseCost(
             game = game,
@@ -2883,10 +2933,17 @@ object GameManager {
         )
 
         return when {
-            entry.copiesRemaining <= 0 -> ShopPurchaseStatus.INVALID_OUT_OF_STOCK
-            hasReachedPurchaseLimit(game, entry.card, isPlayer) -> ShopPurchaseStatus.INVALID_LIMIT_REACHED
-            ownerGold < effectiveCost -> ShopPurchaseStatus.WAITING_FOR_GOLD
-            else -> ShopPurchaseStatus.ACCEPTED_WAITING_OPPONENT
+            entry.copiesRemaining <= 0 ->
+                ShopPurchaseStatus.INVALID_OUT_OF_STOCK
+
+            hasReachedPurchaseLimit(game, entry.card, isPlayer) ->
+                ShopPurchaseStatus.INVALID_LIMIT_REACHED
+
+            ownerGold < effectiveCost ->
+                ShopPurchaseStatus.WAITING_FOR_GOLD
+
+            else ->
+                ShopPurchaseStatus.ACCEPTED_WAITING_OPPONENT
         }
     }
 
@@ -3451,11 +3508,26 @@ object GameManager {
     fun requestShopPurchase(
         gameId: String,
         cardId: String,
-        isPlayer: Boolean = true
+        isPlayer: Boolean = true,
+        slotIndex: Int? = null
     ): GameState? = withGameLock(gameId) {
+
         val game = games[gameId] ?: return@withGameLock null
 
-        val shopEntry = game.shopEntries.find { it.card.id.name == cardId }
+        val purchaseSlotIndex =
+            if (game.tavernType == TavernType.INDIVIDUAL) {
+                slotIndex
+            } else {
+                null
+            }
+
+        val shopEntry = getShopPurchaseEntry(
+            game = game,
+            cardId = cardId,
+            isPlayer = isPlayer,
+            slotIndex = purchaseSlotIndex
+        )
+
         val card = shopEntry?.card
 
         if (card == null) {
@@ -3467,19 +3539,24 @@ object GameManager {
         if (hasReachedPurchaseLimit(game, card, isPlayer)) {
             val updatedGame = if (isPlayer) {
                 game.copy(
-                    playerShopStatus = ShopPurchaseStatus.INVALID_LIMIT_REACHED,
-                    infoMessage = "Vous avez déjà atteint la limite d'achat de cette carte."
+                    playerShopStatus =
+                        ShopPurchaseStatus.INVALID_LIMIT_REACHED,
+                    infoMessage =
+                        "Vous avez déjà atteint la limite d'achat de cette carte."
                 )
             } else {
                 game.copy(
-                    opponentShopStatus = ShopPurchaseStatus.INVALID_LIMIT_REACHED,
-                    infoMessage = "Vous avez déjà atteint la limite d'achat de cette carte."
+                    opponentShopStatus =
+                        ShopPurchaseStatus.INVALID_LIMIT_REACHED,
+                    infoMessage =
+                        "Vous avez déjà atteint la limite d'achat de cette carte."
                 )
             }
 
             games[gameId] = updatedGame
             return@withGameLock updatedGame
         }
+
         if (
             game.mode == "SEASON" &&
             card.faction == CardFaction.MERCENARY &&
@@ -3490,13 +3567,17 @@ object GameManager {
         ) {
             val updatedGame = if (isPlayer) {
                 game.copy(
-                    playerShopStatus = ShopPurchaseStatus.INVALID_LIMIT_REACHED,
-                    infoMessage = "Vous avez déjà recruté un mercenaire cette saison."
+                    playerShopStatus =
+                        ShopPurchaseStatus.INVALID_LIMIT_REACHED,
+                    infoMessage =
+                        "Vous avez déjà recruté un mercenaire cette saison."
                 )
             } else {
                 game.copy(
-                    opponentShopStatus = ShopPurchaseStatus.INVALID_LIMIT_REACHED,
-                    infoMessage = "L'adversaire a déjà recruté un mercenaire cette saison."
+                    opponentShopStatus =
+                        ShopPurchaseStatus.INVALID_LIMIT_REACHED,
+                    infoMessage =
+                        "L'adversaire a déjà recruté un mercenaire cette saison."
                 )
             }
 
@@ -3507,13 +3588,19 @@ object GameManager {
         val updatedGame = if (isPlayer) {
             game.copy(
                 playerPendingShopPurchaseCardId = cardId,
+                playerPendingShopPurchaseSlotIndex = purchaseSlotIndex,
                 playerPassedShop = false,
+
                 playerShopStatus = evaluatePendingShopPurchaseStatus(
                     game = game,
                     cardId = cardId,
-                    isPlayer = true
+                    isPlayer = true,
+                    slotIndex = purchaseSlotIndex
                 ),
-                infoMessage = if (game.phase == TurnPhase.SHOP_RESOLUTION) {
+
+                infoMessage = if (
+                    game.phase == TurnPhase.SHOP_RESOLUTION
+                ) {
                     "Demande d'achat mise à jour"
                 } else {
                     "Achat en attente pour la prochaine phase d'achat"
@@ -3522,13 +3609,19 @@ object GameManager {
         } else {
             game.copy(
                 opponentPendingShopPurchaseCardId = cardId,
+                opponentPendingShopPurchaseSlotIndex = purchaseSlotIndex,
                 opponentPassedShop = false,
+
                 opponentShopStatus = evaluatePendingShopPurchaseStatus(
                     game = game,
                     cardId = cardId,
-                    isPlayer = false
+                    isPlayer = false,
+                    slotIndex = purchaseSlotIndex
                 ),
-                infoMessage = if (game.phase == TurnPhase.SHOP_RESOLUTION) {
+
+                infoMessage = if (
+                    game.phase == TurnPhase.SHOP_RESOLUTION
+                ) {
                     "Demande d'achat adverse mise à jour"
                 } else {
                     "Achat adverse en attente pour la prochaine phase d'achat"

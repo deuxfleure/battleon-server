@@ -446,6 +446,11 @@ data class GameState(
     val playerPendingShopPurchaseCardId: String? = null,
     val opponentPendingShopPurchaseCardId: String? = null,
 
+    // Emplacement ciblé dans une taverne individuelle.
+    // null lorsque la taverne est commune.
+    val playerPendingShopPurchaseSlotIndex: Int? = null,
+    val opponentPendingShopPurchaseSlotIndex: Int? = null,
+
     // =========================================================
     // 14. SHOP : STATUT DE LA DEMANDE D’ACHAT
     // Utilisé pour afficher au joueur si sa demande est :
