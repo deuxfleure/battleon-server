@@ -3953,12 +3953,14 @@ object GameManager {
                 val playerGetsPredictionBonus =
                     playerCard != null &&
                             playerPredictionEffect != null &&
-                            playerPredictionEffect.predictedCardName == playerCard.id.name
+                            playerPredictionEffect.predictedCardName ==
+                            CardEffectManager.normalizePredictionCardId(playerCard.id).name
 
                 val opponentGetsPredictionBonus =
                     opponentCard != null &&
                             opponentPredictionEffect != null &&
-                            opponentPredictionEffect.predictedCardName == opponentCard.id.name
+                            opponentPredictionEffect.predictedCardName ==
+                            CardEffectManager.normalizePredictionCardId(opponentCard.id).name
 
                 val playerPredictionPowerBonus =
                     if (playerGetsPredictionBonus) playerPredictionEffect?.powerBonusOnMatch ?: 0 else 0

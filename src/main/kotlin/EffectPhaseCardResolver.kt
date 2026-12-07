@@ -41,8 +41,25 @@ object EffectPhaseCardResolver {
                 )
             }
 
+            CardId.COLLECTOR_RECYCLE -> {
+
+                val gameWithGold = if (ownerIsPlayer) {
+                    game.copy(playerGold = game.playerGold + 1)
+                } else {
+                    game.copy(opponentGold = game.opponentGold + 1)
+                }
+
+                gameWithGold.copy(
+                    pendingChoice = CardEffectManager.buildRecyclePendingChoice(
+                        game = gameWithGold,
+                        owner = owner,
+                        sourceId = currentCard.id
+                    ),
+                    infoMessage = null
+                )
+            }
+
             CardId.COLLECTOR,
-            CardId.COLLECTOR_RECYCLE,
             CardId.ROIBAMBOU,
             CardId.ECUMEDESMERS,
             CardId.DUC -> {

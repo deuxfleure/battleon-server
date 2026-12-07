@@ -1250,28 +1250,42 @@ object CardEffectManager {
         )
     }
 
+    fun normalizePredictionCardId(cardId: CardId): CardId {
+        return when (cardId) {
+            CardId.COLLECTOR_RECYCLE -> CardId.COLLECTOR
+
+            CardId.SQUELETTE_MALEDICTION,
+            CardId.SQUELETTE_FAIBLESSE -> CardId.SQUELETTE_HANTE
+
+            else -> cardId
+        }
+    }
+
 
     fun buildMasterOfCarnagesPendingChoice(
         game: GameState,
         owner: ChoiceOwner
     ): PendingChoice {
 
-        // Cartes actuellement visibles dans le shop
-        val shopCardOptions = game.shopEntries.map { entry ->
-            "CARD:${entry.card.id.name}"
+        // TODO (Cartes État) : exclure les cartes État des prédictions.
+        // Ces cartes n'ont pas de valeur de force et font sauter le combat.
+
+        val deck = if (owner == ChoiceOwner.PLAYER) {
+            game.playerDeck.ifEmpty {
+                game.playerDiscard + CardCatalog.getCard(CardId.MAITREDESCARNAGES)
+            }
+        } else {
+            game.opponentDeck.ifEmpty {
+                game.opponentDiscard + CardCatalog.getCard(CardId.MAITREDESCARNAGES)
+            }
         }
 
-        // Les 4 cartes de base sont toujours disponibles comme choix
-        val baseCardOptions = listOf(
-            "CARD:${CardId.COLLECTOR.name}",
-            "CARD:${CardId.WARRIOR.name}",
-            "CARD:${CardId.CURSED.name}",
-            "CARD:${CardId.HEALER.name}"
-        )
+        val availableOptions = deck
+            .map { card ->
+                "CARD:${normalizePredictionCardId(card.id).name}"
+            }
+            .shuffled()
 
-        val availableOptions = (shopCardOptions + baseCardOptions)
-            .distinct()
-            .sorted()
 
         return PendingChoice(
             type = "MASTER_OF_CARNAGES_CHOICE",
@@ -3178,6 +3192,78 @@ object CardEffectManager {
                             infoMessage = "Choix invalide"
                         )
                     }
+                }
+            }
+
+            "RECYCLE_CHOICE" -> {
+
+                if (choice !in pendingChoice.options) {
+                    return game.copy(infoMessage = "Choix invalide")
+                }
+
+                if (choice == "PASS") {
+                    return game.copy(
+                        pendingChoice = null,
+                        playerEffectResolved = if (ownerIsPlayer) {
+                            true
+                        } else {
+                            game.playerEffectResolved
+                        },
+                        opponentEffectResolved = if (!ownerIsPlayer) {
+                            true
+                        } else {
+                            game.opponentEffectResolved
+                        },
+                        infoMessage = null
+                    )
+                }
+
+                if (
+                    game.tavernType != TavernType.INDIVIDUAL ||
+                    !choice.startsWith("RECYCLE:")
+                ) {
+                    return game.copy(infoMessage = "Choix invalide")
+                }
+
+                val slotIndex = choice
+                    .removePrefix("RECYCLE:")
+                    .toIntOrNull()
+                    ?: return game.copy(infoMessage = "Emplacement invalide")
+
+                val tavern = if (ownerIsPlayer) {
+                    game.playerTavern
+                } else {
+                    game.opponentTavern
+                } ?: return game.copy(infoMessage = "Taverne introuvable")
+
+                if (
+                    IndividualTavernManager.getAvailableCard(
+                        tavern = tavern,
+                        slotIndex = slotIndex
+                    ) == null
+                ) {
+                    return game.copy(infoMessage = "Carte indisponible")
+                }
+
+                val updatedTavern = IndividualTavernManager.recycleCard(
+                    tavern = tavern,
+                    slotIndex = slotIndex
+                )
+
+                if (ownerIsPlayer) {
+                    game.copy(
+                        playerTavern = updatedTavern,
+                        pendingChoice = null,
+                        playerEffectResolved = true,
+                        infoMessage = null
+                    )
+                } else {
+                    game.copy(
+                        opponentTavern = updatedTavern,
+                        pendingChoice = null,
+                        opponentEffectResolved = true,
+                        infoMessage = null
+                    )
                 }
             }
 
