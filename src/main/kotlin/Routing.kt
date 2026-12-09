@@ -19,11 +19,40 @@ import com.battleon.solo.SoloRuneLoadoutUpdateResult
 // !!!!!!!!!!!!!!!!!!!! A METTRE A JOUR A CHAQUE NOUVELLE VERSION !!!!!!!!!!!!!!!!!!!!!!!!!!!!
 private const val MIN_SUPPORTED_APP_VERSION_CODE = 206 //0.2.06
 
-private fun GameState.withServerNow(): GameState {
-    return GameManager.withAmbushAvailability(this).copy(
-        serverNowAtMillis = System.currentTimeMillis()
-    )
+private suspend fun ApplicationCall.getAuthorizedGame(
+    gameId: String,
+    userId: Int
+): GameState? {
+
+    val game = GameManager.getGame(gameId)
+
+    if (game == null) {
+        respond(
+            HttpStatusCode.NotFound,
+            mapOf("error" to "Game not found")
+        )
+        return null
+    }
+
+    if (
+        game.playerUserId != userId &&
+        game.opponentUserId != userId
+    ) {
+        System.err.println(
+            "[WARNING][SECURITY][GAME_ACCESS] " +
+                    "userId=$userId gameId=$gameId"
+        )
+
+        respond(
+            HttpStatusCode.Forbidden,
+            mapOf("error" to "USER_NOT_PART_OF_GAME")
+        )
+        return null
+    }
+
+    return game
 }
+
 fun Application.configureRouting() {
     routing {
         get("/") {
@@ -547,7 +576,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(gameState.withServerNow())
+                call.respond(GameStateMapper.toResponse(gameState, userId))
             }
 
 
@@ -592,7 +621,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(gameState.withServerNow())
+                call.respond(GameStateMapper.toResponse(gameState, userId))
             }
 
             post("/duel/solo/start") {
@@ -667,7 +696,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(gameState.withServerNow())
+                call.respond(GameStateMapper.toResponse(gameState, userId))
             }
 
             get("/duel/{gameId}/state") {
@@ -683,15 +712,10 @@ fun Application.configureRouting() {
                     return@get
                 }
 
-                val gameState = GameManager.getGame(gameId)
-
-                if (gameState == null) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Game not found")
-                    )
-                    return@get
-                }
+                val gameState = call.getAuthorizedGame(
+                    gameId,
+                    userId
+                ) ?: return@get
 
                 val checkedGameState = GameManager.applyConnectionTimeoutIfNeeded(
                     gameId = gameId,
@@ -702,7 +726,7 @@ fun Application.configureRouting() {
                     MatchmakingManager.clearMatchedGameForGame(checkedGameState)
                 }
 
-                call.respond(checkedGameState.withServerNow())
+                call.respond(GameStateMapper.toResponse(checkedGameState, userId))
             }
 
             post("/duel/{gameId}/advance") {
@@ -719,21 +743,12 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                val existingGame = GameManager.getGame(gameId)
+                val existingGame = call.getAuthorizedGame(
+                    gameId,
+                    userId
+                ) ?: return@post
 
-                if (existingGame == null) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Game not found")
-                    )
-                    return@post
-                }
-                val isPlayer = when {
-                    existingGame.mode == "TRAINING" -> true
-                    existingGame.playerUserId == userId -> true
-                    existingGame.opponentUserId == userId -> false
-                    else -> true
-                }
+                val isPlayer = existingGame.playerUserId == userId
 
                 val updatedGame = GameManager.advanceUntilDecision(
                     gameId = gameId,
@@ -752,7 +767,7 @@ fun Application.configureRouting() {
                     MatchmakingManager.clearMatchedGameForGame(updatedGame)
                 }
 
-                call.respond(updatedGame.withServerNow())
+                call.respond(GameStateMapper.toResponse(updatedGame, userId))
             }
 
 
@@ -770,28 +785,19 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                val existingGame = GameManager.getGame(gameId)
+                val existingGame = call.getAuthorizedGame(
+                    gameId,
+                    userId
+                ) ?: return@post
 
-                if (existingGame == null) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Game not found")
-                    )
-                    return@post
-                }
-
-                val isPlayer = when {
-                    existingGame.mode == "TRAINING" -> true
-                    existingGame.playerUserId == userId -> true
-                    existingGame.opponentUserId == userId -> false
-                    else -> true
-                }
+                val isPlayer = existingGame.playerUserId == userId
 
                 val request = call.receive<ResolveChoiceRequest>()
 
                 val updatedGame = GameManager.resolvePendingChoice(
                     gameId = gameId,
-                    choice = request.choice
+                    choice = request.choice,
+                    isPlayer = isPlayer
                 )
 
                 if (updatedGame == null) {
@@ -802,7 +808,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(updatedGame.withServerNow())
+                call.respond(GameStateMapper.toResponse(updatedGame, userId))
             }
 
             post("/duel/{gameId}/ambush/discard/{cardId}/activate") {
@@ -842,33 +848,15 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                val existingGame = GameManager.getGame(gameId)
+                val existingGame = call.getAuthorizedGame(
+                    gameId,
+                    userId
+                ) ?: return@post
 
-                if (existingGame == null) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Partie introuvable")
-                    )
-                    return@post
-                }
-
-                val owner = when {
-                    existingGame.mode == "TRAINING" ->
-                        ChoiceOwner.PLAYER
-
-                    existingGame.playerUserId == userId ->
-                        ChoiceOwner.PLAYER
-
-                    existingGame.opponentUserId == userId ->
-                        ChoiceOwner.OPPONENT
-
-                    else -> {
-                        call.respond(
-                            HttpStatusCode.Forbidden,
-                            mapOf("error" to "Vous ne participez pas à cette partie")
-                        )
-                        return@post
-                    }
+                val owner = if (existingGame.playerUserId == userId) {
+                    ChoiceOwner.PLAYER
+                } else {
+                    ChoiceOwner.OPPONENT
                 }
 
                 val updatedGame = GameManager.activateDiscardCard(
@@ -885,7 +873,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(updatedGame.withServerNow())
+                call.respond(GameStateMapper.toResponse(updatedGame, userId))
             }
 
             post("/duel/{gameId}/ambush/token/{tokenId}/activate") {
@@ -911,33 +899,15 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                val existingGame = GameManager.getGame(gameId)
+                val existingGame = call.getAuthorizedGame(
+                    gameId,
+                    userId
+                ) ?: return@post
 
-                if (existingGame == null) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Game not found")
-                    )
-                    return@post
-                }
-
-                val owner = when {
-                    existingGame.mode == "TRAINING" ->
-                        ChoiceOwner.PLAYER
-
-                    existingGame.playerUserId == userId ->
-                        ChoiceOwner.PLAYER
-
-                    existingGame.opponentUserId == userId ->
-                        ChoiceOwner.OPPONENT
-
-                    else -> {
-                        call.respond(
-                            HttpStatusCode.Forbidden,
-                            mapOf("error" to "User is not part of this game")
-                        )
-                        return@post
-                    }
+                val owner = if (existingGame.playerUserId == userId) {
+                    ChoiceOwner.PLAYER
+                } else {
+                    ChoiceOwner.OPPONENT
                 }
 
                 val option = call.request.queryParameters["option"]
@@ -957,7 +927,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(updatedGame.withServerNow())
+                call.respond(GameStateMapper.toResponse(updatedGame, userId))
             }
 
             post("/duel/{gameId}/ambush/rune/{runeId}/activate") {
@@ -983,33 +953,15 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                val existingGame = GameManager.getGame(gameId)
+                val existingGame = call.getAuthorizedGame(
+                    gameId,
+                    userId
+                ) ?: return@post
 
-                if (existingGame == null) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Game not found")
-                    )
-                    return@post
-                }
-
-                val owner = when {
-                    existingGame.mode == "TRAINING" ->
-                        ChoiceOwner.PLAYER
-
-                    existingGame.playerUserId == userId ->
-                        ChoiceOwner.PLAYER
-
-                    existingGame.opponentUserId == userId ->
-                        ChoiceOwner.OPPONENT
-
-                    else -> {
-                        call.respond(
-                            HttpStatusCode.Forbidden,
-                            mapOf("error" to "User is not part of this game")
-                        )
-                        return@post
-                    }
+                val owner = if (existingGame.playerUserId == userId) {
+                    ChoiceOwner.PLAYER
+                } else {
+                    ChoiceOwner.OPPONENT
                 }
 
                 val updatedGame = GameManager.activateRune(
@@ -1026,7 +978,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(updatedGame.withServerNow())
+                call.respond(GameStateMapper.toResponse(updatedGame, userId))
             }
 
             post("/duel/{gameId}/ambush/tactical/{index}/activate") {
@@ -1052,33 +1004,15 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                val existingGame = GameManager.getGame(gameId)
+                val existingGame = call.getAuthorizedGame(
+                    gameId,
+                    userId
+                ) ?: return@post
 
-                if (existingGame == null) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Game not found")
-                    )
-                    return@post
-                }
-
-                val owner = when {
-                    existingGame.mode == "TRAINING" ->
-                        ChoiceOwner.PLAYER
-
-                    existingGame.playerUserId == userId ->
-                        ChoiceOwner.PLAYER
-
-                    existingGame.opponentUserId == userId ->
-                        ChoiceOwner.OPPONENT
-
-                    else -> {
-                        call.respond(
-                            HttpStatusCode.Forbidden,
-                            mapOf("error" to "User is not part of this game")
-                        )
-                        return@post
-                    }
+                val owner = if (existingGame.playerUserId == userId) {
+                    ChoiceOwner.PLAYER
+                } else {
+                    ChoiceOwner.OPPONENT
                 }
 
                 val updatedGame = GameManager.activateTacticalCard(
@@ -1095,7 +1029,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(updatedGame.withServerNow())
+                call.respond(GameStateMapper.toResponse(updatedGame, userId))
             }
 
             post("/duel/{gameId}/ambush/action/open") {
@@ -1120,33 +1054,15 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                val existingGame = GameManager.getGame(gameId)
+                val existingGame = call.getAuthorizedGame(
+                    gameId,
+                    userId
+                ) ?: return@post
 
-                if (existingGame == null) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Game not found")
-                    )
-                    return@post
-                }
-
-                val owner = when {
-                    existingGame.mode == "TRAINING" ->
-                        ChoiceOwner.PLAYER
-
-                    existingGame.playerUserId == userId ->
-                        ChoiceOwner.PLAYER
-
-                    existingGame.opponentUserId == userId ->
-                        ChoiceOwner.OPPONENT
-
-                    else -> {
-                        call.respond(
-                            HttpStatusCode.Forbidden,
-                            mapOf("error" to "User is not part of this game")
-                        )
-                        return@post
-                    }
+                val owner = if (existingGame.playerUserId == userId) {
+                    ChoiceOwner.PLAYER
+                } else {
+                    ChoiceOwner.OPPONENT
                 }
 
                 val updatedGame = GameManager.openAmbushActionMenu(
@@ -1162,7 +1078,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(updatedGame.withServerNow())
+                call.respond(GameStateMapper.toResponse(updatedGame, userId))
             }
 
             post("/duel/{gameId}/ambush/pass") {
@@ -1179,33 +1095,15 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                val existingGame = GameManager.getGame(gameId)
+                val existingGame = call.getAuthorizedGame(
+                    gameId,
+                    userId
+                ) ?: return@post
 
-                if (existingGame == null) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Game not found")
-                    )
-                    return@post
-                }
-
-                val owner = when {
-                    existingGame.mode == "TRAINING" ->
-                        ChoiceOwner.PLAYER
-
-                    existingGame.playerUserId == userId ->
-                        ChoiceOwner.PLAYER
-
-                    existingGame.opponentUserId == userId ->
-                        ChoiceOwner.OPPONENT
-
-                    else -> {
-                        call.respond(
-                            HttpStatusCode.Forbidden,
-                            mapOf("error" to "User is not part of this game")
-                        )
-                        return@post
-                    }
+                val owner = if (existingGame.playerUserId == userId) {
+                    ChoiceOwner.PLAYER
+                } else {
+                    ChoiceOwner.OPPONENT
                 }
 
                 val updatedGame = GameManager.passAmbushWindow(
@@ -1221,7 +1119,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(updatedGame.withServerNow())
+                call.respond(GameStateMapper.toResponse(updatedGame, userId))
             }
 
             post("/duel/{gameId}/shop/buy/{cardId}") {
@@ -1246,26 +1144,51 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                val existingGame = GameManager.getGame(gameId)
+                val existingGame = call.getAuthorizedGame(
+                    gameId,
+                    userId
+                ) ?: return@post
 
-                if (existingGame == null) {
+                val isPlayer = existingGame.playerUserId == userId
+
+                val rawSlotIndex =
+                    call.request.queryParameters["slotIndex"]
+
+                val slotIndex = rawSlotIndex?.toIntOrNull()
+
+                if (rawSlotIndex != null && slotIndex == null) {
                     call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Game not found")
+                        HttpStatusCode.BadRequest,
+                        mapOf("error" to "INVALID_SLOT_INDEX")
                     )
                     return@post
                 }
-                val isPlayer = when {
-                    existingGame.mode == "TRAINING" -> true
-                    existingGame.playerUserId == userId -> true
-                    existingGame.opponentUserId == userId -> false
-                    else -> true
+
+                if (existingGame.tavernType == TavernType.INDIVIDUAL) {
+                    val tavern = if (isPlayer) {
+                        existingGame.playerTavern
+                    } else {
+                        existingGame.opponentTavern
+                    }
+
+                    if (
+                        tavern == null ||
+                        slotIndex == null ||
+                        slotIndex !in tavern.slots.indices
+                    ) {
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            mapOf("error" to "INVALID_SLOT_INDEX")
+                        )
+                        return@post
+                    }
                 }
 
                 val requestedGame = GameManager.requestShopPurchase(
                     gameId = gameId,
                     cardId = cardId,
-                    isPlayer = isPlayer
+                    isPlayer = isPlayer,
+                    slotIndex = slotIndex
                 )
                 if (requestedGame == null) {
                     call.respond(
@@ -1288,13 +1211,6 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                if (requestedGame == null) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Game not found")
-                    )
-                    return@post
-                }
 
                 val updatedGame = GameManager.advanceUntilDecision(
                     gameId = gameId,
@@ -1309,7 +1225,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(updatedGame.withServerNow())
+                call.respond(GameStateMapper.toResponse(updatedGame, userId))
             }
 
             post("/duel/{gameId}/shop/pass") {
@@ -1325,22 +1241,12 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                val existingGame = GameManager.getGame(gameId)
+                val existingGame = call.getAuthorizedGame(
+                    gameId,
+                    userId
+                ) ?: return@post
 
-                if (existingGame == null) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Game not found")
-                    )
-                    return@post
-                }
-
-                val isPlayer = when {
-                    existingGame.mode == "TRAINING" -> true
-                    existingGame.playerUserId == userId -> true
-                    existingGame.opponentUserId == userId -> false
-                    else -> true
-                }
+                val isPlayer = existingGame.playerUserId == userId
 
                 val passedGame = GameManager.passShop(
                     gameId = gameId,
@@ -1368,7 +1274,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(updatedGame.withServerNow())
+                call.respond(GameStateMapper.toResponse(updatedGame, userId))
             }
 
             post("/duel/{gameId}/forfeit") {
@@ -1384,6 +1290,8 @@ fun Application.configureRouting() {
                     )
                     return@post
                 }
+
+                call.getAuthorizedGame(gameId, userId) ?: return@post
 
                 val updatedGame = GameManager.forfeitGame(
                     gameId = gameId,
@@ -1402,7 +1310,7 @@ fun Application.configureRouting() {
                     MatchmakingManager.clearMatchedGameForGame(updatedGame)
                 }
 
-                call.respond(updatedGame.withServerNow())
+                call.respond(GameStateMapper.toResponse(updatedGame, userId))
             }
 
             post("/duel/{gameId}/heartbeat") {
@@ -1419,6 +1327,8 @@ fun Application.configureRouting() {
                     return@post
                 }
 
+                call.getAuthorizedGame(gameId, userId) ?: return@post
+
                 val updatedGame = GameManager.heartbeat(
                     gameId = gameId,
                     userId = userId
@@ -1432,34 +1342,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(updatedGame.withServerNow())
-            }
-
-            // test a supprimé quand propre
-            post("/test/win") {
-                val principal = call.principal<JWTPrincipal>()
-                val userId = principal!!.payload.getClaim("userId").asInt()
-
-                val success = UserService.addWin(userId)
-
-                if (success) {
-                    call.respond(mapOf("message" to "Win added"))
-                } else {
-                    call.respond(HttpStatusCode.NotFound, mapOf("error" to "User not found"))
-                }
-            }
-
-            post("/test/loss") {
-                val principal = call.principal<JWTPrincipal>()
-                val userId = principal!!.payload.getClaim("userId").asInt()
-
-                val success = UserService.addLoss(userId)
-
-                if (success) {
-                    call.respond(mapOf("message" to "Loss added"))
-                } else {
-                    call.respond(HttpStatusCode.NotFound, mapOf("error" to "User not found"))
-                }
+                call.respond(GameStateMapper.toResponse(updatedGame, userId))
             }
         }
     }

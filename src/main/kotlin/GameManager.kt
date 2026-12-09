@@ -5073,10 +5073,34 @@ object GameManager {
 
     fun resolvePendingChoice(
         gameId: String,
-        choice: String
+        choice: String,
+        isPlayer: Boolean
     ): GameState? = withGameLock(gameId) {
 
         val game = games[gameId] ?: return@withGameLock null
+
+        if (game.isFinished) {
+            return@withGameLock game
+        }
+
+        val pendingChoice = game.pendingChoice
+            ?: return@withGameLock game
+
+        val expectedOwner = if (isPlayer) {
+            ChoiceOwner.PLAYER
+        } else {
+            ChoiceOwner.OPPONENT
+        }
+
+        if (pendingChoice.owner != expectedOwner) {
+            System.err.println(
+                "[WARNING] Unauthorized pending choice resolution: " +
+                        "gameId=$gameId, requester=$expectedOwner, " +
+                        "owner=${pendingChoice.owner}"
+            )
+
+            return@withGameLock game
+        }
 
 
         // Sécurité des choix interactifs pendant une embuscade.

@@ -1,0 +1,375 @@
+package com.battleon
+
+object GameStateMapper {
+
+    // =====================================================
+    // CONVERSION DE L'ÉTAT DE PARTIE
+    // =====================================================
+
+    fun toResponse(
+        game: GameState,
+        userId: Int
+    ): GameStateResponse {
+
+        val owner = when (userId) {
+            game.playerUserId -> ChoiceOwner.PLAYER
+            game.opponentUserId -> ChoiceOwner.OPPONENT
+            else -> {
+                System.err.println(
+                    "[WARNING][SECURITY][GAME_STATE_ACCESS] " +
+                            "userId=$userId gameId=${game.gameId}"
+                )
+
+                throw IllegalArgumentException(
+                    "USER_NOT_PART_OF_GAME"
+                )
+            }
+        }
+
+        val isPlayer = owner == ChoiceOwner.PLAYER
+
+        val state = GameManager.withAmbushAvailability(game)
+
+        return GameStateResponse(
+
+            // =============================================
+            // 1. IDENTITÉ DE LA PARTIE
+            // =============================================
+
+            gameId = state.gameId,
+            mode = state.mode,
+            isCardTrial = state.isCardTrial,
+            soloMissionId = state.soloMissionId,
+            soloDifficulty = state.soloDifficulty,
+
+            // =============================================
+            // 2. AVANCEMENT DE LA PARTIE
+            // =============================================
+
+            turnNumber = state.turnNumber,
+            phase = state.phase,
+
+            phaseEnteredAtMillis = state.phaseEnteredAtMillis,
+            phaseResolutionRequested = state.phaseResolutionRequested,
+
+            phaseExecutionStatus = state.phaseExecutionStatus,
+            tacticalWindowStatus = state.tacticalWindowStatus,
+            tacticalWindowId = state.tacticalWindowId,
+
+            playerHasTacticalAction = state.playerHasTacticalAction,
+            opponentHasTacticalAction = state.opponentHasTacticalAction,
+
+            playerTacticalExtensionUsed = state.playerTacticalExtensionUsed,
+            opponentTacticalExtensionUsed = state.opponentTacticalExtensionUsed,
+
+            phaseDeadlineAtMillis = state.phaseDeadlineAtMillis,
+            serverNowAtMillis = System.currentTimeMillis(),
+
+            // =============================================
+            // 3. FIN DE PARTIE
+            // =============================================
+
+            isFinished = state.isFinished,
+            result = state.result,
+            resultStatus = state.resultStatus,
+            endReason = state.endReason,
+
+            rewards = mapRewards(state, owner),
+
+            // =============================================
+            // 4. ÉTAT DE PRÉPARATION DES JOUEURS
+            // =============================================
+
+            playerReady = state.playerReady,
+            opponentReady = state.opponentReady,
+
+            playerAdvanceReady = state.playerAdvanceReady,
+            opponentAdvanceReady = state.opponentAdvanceReady,
+
+            // =============================================
+            // 5. IDENTITÉ DES JOUEURS
+            // =============================================
+
+            playerName = state.playerName,
+            opponentName = state.opponentName,
+
+            playerUserId = state.playerUserId,
+            opponentUserId = state.opponentUserId,
+
+            // =============================================
+            // 6. RESSOURCES PRINCIPALES
+            // =============================================
+
+            playerHp = state.playerHp,
+            opponentHp = state.opponentHp,
+
+            playerGold = state.playerGold,
+            opponentGold = state.opponentGold,
+
+            // =============================================
+            // 7. ZONES DE CARTES
+            // =============================================
+
+            playerDeckCount = state.playerDeck.size,
+            opponentDeckCount = state.opponentDeck.size,
+
+            playerDiscard = state.playerDiscard,
+            opponentDiscard = state.opponentDiscard,
+
+            playerAmbush = state.playerAmbush,
+            opponentAmbush = state.opponentAmbush,
+
+            playerAvailableRuneIds = state.playerAvailableRuneIds,
+            opponentAvailableRuneIds = state.opponentAvailableRuneIds,
+
+            // =============================================
+            // 8. FENÊTRE TACTIQUE
+            // =============================================
+
+            ambushPriorityPlayerFirst = state.ambushPriorityPlayerFirst,
+            currentAmbushActor = state.currentAmbushActor,
+
+            ambushActionMenuOpen = state.ambushActionMenuOpen,
+
+            playerHasAmbushAction = state.playerHasAmbushAction,
+            opponentHasAmbushAction = state.opponentHasAmbushAction,
+
+            playerPassedCurrentAmbushWindow =
+                state.playerPassedCurrentAmbushWindow,
+
+            opponentPassedCurrentAmbushWindow =
+                state.opponentPassedCurrentAmbushWindow,
+
+            // =============================================
+            // 9. JETONS
+            // =============================================
+
+            playerTokens = state.playerTokens,
+            opponentTokens = state.opponentTokens,
+
+            // =============================================
+            // 10. BONUS TEMPORAIRES
+            // =============================================
+
+            playerNextCardPowerBonus = state.playerNextCardPowerBonus,
+            opponentNextCardPowerBonus = state.opponentNextCardPowerBonus,
+
+            playerNextCardDamageBonus = state.playerNextCardDamageBonus,
+            opponentNextCardDamageBonus = state.opponentNextCardDamageBonus,
+
+            playerNextCardHasBrute = state.playerNextCardHasBrute,
+            opponentNextCardHasBrute = state.opponentNextCardHasBrute,
+
+            // =============================================
+            // 11. CARTES RÉVÉLÉES
+            // =============================================
+
+            lastPlayerCard = state.lastPlayerCard,
+            lastOpponentCard = state.lastOpponentCard,
+
+            playerDisplayedTurnCard = state.playerDisplayedTurnCard,
+            opponentDisplayedTurnCard = state.opponentDisplayedTurnCard,
+
+            playerEffectivePower = state.playerEffectivePower,
+            opponentEffectivePower = state.opponentEffectivePower,
+
+            // =============================================
+            // 12. ANIMATIONS DE COMBAT
+            // =============================================
+
+            combatDamageToPlayer = state.combatDamageToPlayer,
+            combatDamageToOpponent = state.combatDamageToOpponent,
+
+            effectAnimationOrder = state.effectAnimationOrder,
+
+            // =============================================
+            // 13. TAVERNE
+            // =============================================
+
+            tavernType = state.tavernType,
+
+            shopEntries = state.shopEntries,
+
+            playerTavern = mapTavern(state.playerTavern),
+            opponentTavern = mapTavern(state.opponentTavern),
+
+            playerPurchasedCardCounts = state.playerPurchasedCardCounts,
+            opponentPurchasedCardCounts = state.opponentPurchasedCardCounts,
+
+            playerPendingShopPurchaseCardId =
+                if (isPlayer) state.playerPendingShopPurchaseCardId
+                else null,
+
+            opponentPendingShopPurchaseCardId =
+                if (!isPlayer) state.opponentPendingShopPurchaseCardId
+                else null,
+
+            playerPendingShopPurchaseSlotIndex =
+                if (isPlayer) state.playerPendingShopPurchaseSlotIndex
+                else null,
+
+            opponentPendingShopPurchaseSlotIndex =
+                if (!isPlayer) state.opponentPendingShopPurchaseSlotIndex
+                else null,
+
+            playerShopStatus =
+                if (isPlayer) state.playerShopStatus
+                else ShopPurchaseStatus.NONE,
+
+            opponentShopStatus =
+                if (!isPlayer) state.opponentShopStatus
+                else ShopPurchaseStatus.NONE,
+
+            shopPriorityPlayerFirst = state.shopPriorityPlayerFirst,
+            currentShopBuyerIsPlayer = state.currentShopBuyerIsPlayer,
+
+            shopRoundState = state.shopRoundState,
+
+            playerPassedShop = state.playerPassedShop,
+            opponentPassedShop = state.opponentPassedShop,
+
+            // =============================================
+            // 14. CHOIX INTERACTIFS
+            // =============================================
+
+            pendingChoice = state.pendingChoice?.takeIf {
+                it.owner == owner
+            },
+
+            activeScryState = mapScryState(
+                state.activeScryState,
+                owner
+            ),
+
+            pendingChoiceOwner = state.pendingChoice?.owner,
+            activeScryResolver = state.activeScryState?.resolver,
+
+            playerAbilitiesBlocked = state.playerAbilitiesBlocked,
+            opponentAbilitiesBlocked = state.opponentAbilitiesBlocked,
+
+            playerPostCombatSacrificeHandled =
+                state.playerPostCombatSacrificeHandled,
+
+            opponentPostCombatSacrificeHandled =
+                state.opponentPostCombatSacrificeHandled,
+
+            // =============================================
+            // 15. ENRAGÉ
+            // =============================================
+
+            playerEnragePurchasedOptions = state.playerEnragePurchasedOptions,
+            opponentEnragePurchasedOptions = state.opponentEnragePurchasedOptions,
+
+            playerEnrageCombatDamage = state.playerEnrageCombatDamage,
+            opponentEnrageCombatDamage = state.opponentEnrageCombatDamage,
+
+            // =============================================
+            // 16. JOURNAL DE PARTIE
+            // =============================================
+
+            logEntries = state.logEntries,
+            infoMessage = null
+        )
+    }
+
+    // =====================================================
+    // TAVERNE INDIVIDUELLE
+    // =====================================================
+
+    private fun mapTavern(
+        tavern: IndividualTavern?
+    ): IndividualTavernResponse? {
+
+        if (tavern == null) return null
+
+        return IndividualTavernResponse(
+            slots = tavern.slots,
+            drawPileCount = tavern.drawPile.size,
+            discardPileCount = tavern.discardPile.size
+        )
+    }
+
+    // =====================================================
+    // SCRUTAGE
+    // =====================================================
+
+    private fun mapScryState(
+        scryState: ScryState?,
+        owner: ChoiceOwner
+    ): ScryStateResponse? {
+
+        if (scryState == null) return null
+        if (scryState.resolver != owner) return null
+
+        return ScryStateResponse(
+            sourceCardId = scryState.sourceCardId,
+            resolver = scryState.resolver,
+            target = scryState.target,
+            amount = scryState.amount,
+            canDiscardViewedCards = scryState.canDiscardViewedCards,
+            revealedCards = scryState.revealedCards,
+            cardsToReturnOnTop = scryState.cardsToReturnOnTop,
+            cardsToDiscard = scryState.cardsToDiscard,
+            selectedCardIndex = scryState.selectedCardIndex
+        )
+    }
+
+    // =====================================================
+    // RÉCOMPENSES PERSONNELLES
+    // =====================================================
+
+    private fun mapRewards(
+        game: GameState,
+        owner: ChoiceOwner
+    ): GameRewardsResponse? {
+
+        if (!game.isFinished) return null
+
+        if (game.resultStatus != GameResultStatus.PROCESSED) {
+            return null
+        }
+
+        val isPlayer = owner == ChoiceOwner.PLAYER
+
+        val xp = if (isPlayer) {
+            game.playerXpReward
+        } else {
+            game.opponentXpReward
+        }
+
+        val elo = if (isPlayer) {
+            game.playerEloChange
+        } else {
+            game.opponentEloChange
+        }
+
+        val soloReward = if (
+            isPlayer &&
+            game.mode == "SOLO" &&
+            game.soloRewardGranted
+        ) {
+            SoloGameRewardsResponse(
+                rewardGranted = game.soloRewardGranted,
+                gems = game.soloRewardGems,
+                dust = game.soloRewardDust,
+                runeIds = game.soloRewardRuneIds,
+                cardIds = game.soloRewardCardIds,
+                titleIds = game.soloRewardTitleIds,
+                avatarIds = game.soloRewardAvatarIds,
+                skinIds = game.soloRewardSkinIds
+            )
+        } else {
+            null
+        }
+
+        if (xp == null && elo == null && soloReward == null) {
+            return null
+        }
+
+        return GameRewardsResponse(
+            xp = xp,
+            elo = elo,
+            soloReward = soloReward
+        )
+    }
+}
