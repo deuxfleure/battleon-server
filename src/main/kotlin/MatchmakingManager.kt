@@ -17,7 +17,8 @@ data class MatchmakingStatusResponse(
     val status: String,
     val gameId: String? = null,
     val message: String,
-    val rewards: List<MatchmakingRewardNotification> = emptyList()
+    val rewards: List<MatchmakingRewardNotification> = emptyList(),
+    val elapsedSeconds: Long = 0L
 )
 
 @Serializable
@@ -562,7 +563,9 @@ object MatchmakingManager {
             player.userId,
             response(
                 "SEARCHING",
-                "Recherche en cours depuis ${elapsed(player, now)} secondes"
+                "Recherche en cours"
+            ).copy(
+                elapsedSeconds = elapsed(player, now)
             )
         )
     }
