@@ -8,12 +8,12 @@ import com.battleon.solo.PlayerSelectedShopCard
 import com.battleon.solo.SoloMissionCatalog
 import com.battleon.solo.SoloMissionDifficulty
 import com.battleon.solo.SoloMissionGameConfig
-import com.battleon.solo.SoloProgressService
 import com.battleon.solo.SoloAiRouter
 import com.battleon.solo.AmbushWindow
 import com.battleon.solo.SoloRuneCatalog
 import com.battleon.solo.SoloRuneDefinition
 import com.battleon.solo.SoloRuneEffectType
+import kotlinx.coroutines.CoroutineScope
 
 
 object GameManager {
@@ -25,6 +25,16 @@ object GameManager {
     private val games = ConcurrentHashMap<String, GameState>()
 
     private val gameLocks = ConcurrentHashMap<String, Any>()
+
+    private lateinit var resultProcessingScope: CoroutineScope
+
+    fun initializeResultProcessing(scope: CoroutineScope) {
+        check(!::resultProcessingScope.isInitialized) {
+            "GAME_RESULT_PROCESSING_ALREADY_INITIALIZED"
+        }
+
+        resultProcessingScope = scope
+    }
 
     private fun getGameLock(gameId: String): Any {
         return gameLocks.computeIfAbsent(gameId) { Any() }
@@ -2589,10 +2599,11 @@ object GameManager {
             infoMessage = "Victoire par forfait : adversaire déconnecté."
         )
 
-        val recordedGame = recordDuelResultIfNeeded(finishedGame)
+        games[gameId] = finishedGame
 
-        games[gameId] = recordedGame
-        recordedGame
+        submitGameResult(finishedGame)
+
+        finishedGame
     }
 
     private fun isAiControlledOpponent(game: GameState): Boolean {
@@ -2611,112 +2622,58 @@ object GameManager {
         )
     }
 
-    private fun recordSoloResultIfNeeded(game: GameState): GameState {
-        if (game.mode != "SOLO") return game
-        if (!game.isFinished) return game
-        if (game.resultRecorded) return game
-        if (game.result != "WIN") return game
+    private fun submitGameResult(game: GameState) {
 
-        val playerUserId = game.playerUserId ?: return game
-        val missionId = game.soloMissionId ?: return game
-        val difficultyName = game.soloDifficulty ?: return game
+        if (!game.isFinished) return
+        if (game.resultRecorded) return
 
-        val difficulty = try {
-            SoloMissionDifficulty.valueOf(difficultyName)
-        } catch (_: Exception) {
-            return game
-        }
+        GameResultProcessingManager.submit(
+            scope = resultProcessingScope,
+            game = game,
+            onCompleted = { processingResult ->
 
-        val mission = SoloMissionCatalog.findMission(missionId)
-            ?: return game
+                withGameLock(game.gameId) {
 
-        val config = when (difficulty) {
-            SoloMissionDifficulty.CAMPAIGN -> mission.buildCampaignConfig(
-                selectedRuneIds = emptyList(),
-                selectedCardIds = emptyList()
-            )
+                    val currentGame = games[game.gameId]
 
-            SoloMissionDifficulty.HARD -> mission.buildHardConfig(
-                selectedRuneIds = emptyList(),
-                selectedCardIds = emptyList()
-            )
-        }
+                    if (
+                        currentGame != null &&
+                        currentGame.isFinished &&
+                        !currentGame.resultRecorded
+                    ) {
 
-        return when (difficulty) {
-            SoloMissionDifficulty.CAMPAIGN -> {
-                val claimResult =
-                    SoloProgressService.completeCampaignAndClaimReward(
-                        userId = playerUserId,
-                        missionId = missionId,
-                        reward = config.reward
-                    )
+                        val soloReward =
+                            processingResult.pveResult?.soloReward
 
-                if (!claimResult.success) {
-                    game.copy(
-                        infoMessage = "Impossible d’enregistrer la progression Solo."
-                    )
-                } else {
-                    game.copy(
-                        resultRecorded = true,
+                        val recordedGame = if (soloReward != null) {
 
-                        soloRewardGranted = claimResult.rewardGranted,
+                            currentGame.copy(
+                                resultRecorded = true,
 
-                        soloRewardGems = claimResult.gems,
-                        soloRewardDust = claimResult.dust,
+                                soloRewardGranted =
+                                    soloReward.rewardGranted,
 
-                        soloRewardRuneIds = claimResult.runeIds,
-                        soloRewardCardIds = claimResult.cardIds,
-                        soloRewardTitleIds = claimResult.titleIds,
-                        soloRewardAvatarIds = claimResult.avatarIds,
-                        soloRewardSkinIds = claimResult.skinIds
-                    )
+                                soloRewardGems = soloReward.gems,
+                                soloRewardDust = soloReward.dust,
+
+                                soloRewardRuneIds = soloReward.runeIds,
+                                soloRewardCardIds = soloReward.cardIds,
+                                soloRewardTitleIds = soloReward.titleIds,
+                                soloRewardAvatarIds = soloReward.avatarIds,
+                                soloRewardSkinIds = soloReward.skinIds
+                            )
+
+                        } else {
+
+                            currentGame.copy(
+                                resultRecorded = true
+                            )
+                        }
+
+                        games[game.gameId] = recordedGame
+                    }
                 }
             }
-
-            SoloMissionDifficulty.HARD -> {
-                // Le Hard Mode n’est pas encore accessible.
-                // On enregistrera sa progression et ses récompenses
-                // lorsque son fonctionnement sera défini.
-                game.copy(
-                    resultRecorded = true
-                )
-            }
-        }
-
-    }
-
-    private fun recordDuelResultIfNeeded(game: GameState): GameState {
-        if (!shouldRecordCompetitiveResult(game)) return game
-        if (!game.isFinished) return game
-        if (game.resultRecorded) return game
-
-        val playerUserId = game.playerUserId
-        val opponentUserId = game.opponentUserId
-
-        if (playerUserId == null || opponentUserId == null) {
-            return game.copy(
-                infoMessage = "Résultat non enregistré : joueur manquant"
-            )
-        }
-
-        when (game.result) {
-            "WIN" -> {
-                UserService.addWin(playerUserId)
-                UserService.addLoss(opponentUserId)
-            }
-
-            "LOSS" -> {
-                UserService.addLoss(playerUserId)
-                UserService.addWin(opponentUserId)
-            }
-
-            else -> {
-                return game
-            }
-        }
-
-        return game.copy(
-            resultRecorded = true
         )
     }
 
@@ -4822,9 +4779,7 @@ object GameManager {
                                 phase = TurnPhase.POST_COMBAT
                             )
 
-                            var recordedGame = recordDuelResultIfNeeded(finishedGame)
-                            recordedGame = recordSoloResultIfNeeded(recordedGame)
-                            recordedGame
+                            finishedGame
 
                         } else {
                             enterPhase(
@@ -5028,6 +4983,11 @@ object GameManager {
         }
 
         games[gameId] = updatedGame
+
+        if (!game.isFinished && updatedGame.isFinished) {
+            submitGameResult(updatedGame)
+        }
+
         updatedGame
     }
 
@@ -5339,9 +5299,10 @@ object GameManager {
             infoMessage = "Partie terminée par abandon"
         )
 
-        val recordedGame = recordDuelResultIfNeeded(finishedGame)
+        games[gameId] = finishedGame
 
-        games[gameId] = recordedGame
-        recordedGame
+        submitGameResult(finishedGame)
+
+        finishedGame
     }
 }

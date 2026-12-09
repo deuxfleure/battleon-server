@@ -5,6 +5,7 @@ import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.update
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.jetbrains.exposed.sql.transactions.TransactionManager
+import kotlinx.serialization.Serializable
 
 object PlayerProgressionService {
 
@@ -13,6 +14,7 @@ object PlayerProgressionService {
         DISCOVERY
     }
 
+    @Serializable
     data class XpGrantResult(
         val requestedXp: Long,
         val grantedXp: Long,

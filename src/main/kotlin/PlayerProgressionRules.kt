@@ -1,5 +1,7 @@
 package com.battleon
 
+import kotlinx.serialization.Serializable
+
 object PlayerProgressionRules {
 
     const val DAILY_XP_CAP = 500L
@@ -105,6 +107,7 @@ object PlayerProgressionRules {
     /**
      * Récompenses obtenues en atteignant un niveau.
      */
+    @Serializable
     data class LevelReward(
         val gems: Int = 0,
         val dust: Int = 0,

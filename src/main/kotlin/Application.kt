@@ -14,6 +14,8 @@ fun main(args: Array<String>) {
 fun Application.module() {
     DatabaseFactory.init()
 
+    GameManager.initializeResultProcessing(this)
+
     configureMonitoring()
     configureSecurity()
     configureSockets()

@@ -38,6 +38,12 @@ object GameResultService {
         val soloReward: SoloRewardClaimResult? = null
     )
 
+    data class ProcessingResult(
+        val status: ProcessingStatus,
+        val pvpResult: PvpProcessingResult? = null,
+        val pveResult: PveProcessingResult? = null
+    )
+
     private fun processOnce(
         game: GameState,
         processAction: () -> Unit
@@ -70,15 +76,36 @@ object GameResultService {
         }
 
         if (inserted.insertedCount == 0) {
+
+            FailedGameResults.deleteWhere {
+                gameId eq game.gameId
+            }
+
             return@transaction ProcessingStatus.ALREADY_PROCESSED
+        }
+
+        if (
+            System.currentTimeMillis() - finishedAtMillis >=
+            maxAgeMillis
+        ) {
+
+            ProcessedGameResults.deleteWhere {
+                gameId eq game.gameId
+            }
+
+            return@transaction ProcessingStatus.EXPIRED
         }
 
         processAction()
 
-        ProcessedGameResults.update({
+        val updated = ProcessedGameResults.update({
             ProcessedGameResults.gameId eq game.gameId
         }) {
             it[processedAtMillis] = System.currentTimeMillis()
+        }
+
+        check(updated == 1) {
+            "PROCESSED_RESULT_UPDATE_FAILED"
         }
 
         FailedGameResults.deleteWhere {
@@ -88,7 +115,37 @@ object GameResultService {
         ProcessingStatus.PROCESSED
     }
 
-    fun processPvpResult(
+    fun processResult(
+        game: GameState
+    ): ProcessingResult {
+
+        return when (game.mode) {
+
+            "DUEL", "RANKED", "SEASON" -> {
+
+                val result = processPvpResult(game)
+
+                ProcessingResult(
+                    status = result.status,
+                    pvpResult = result
+                )
+            }
+
+            "TRAINING", "SOLO" -> {
+
+                val result = processPveResult(game)
+
+                ProcessingResult(
+                    status = result.status,
+                    pveResult = result
+                )
+            }
+
+            else -> error("INVALID_GAME_MODE")
+        }
+    }
+
+    private fun processPvpResult(
         game: GameState
     ): PvpProcessingResult {
 
@@ -277,7 +334,7 @@ object GameResultService {
             elo = appliedEloChange
         )
     }
-    fun processPveResult(
+    private fun processPveResult(
         game: GameState
     ): PveProcessingResult {
 

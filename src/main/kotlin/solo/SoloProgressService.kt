@@ -11,7 +11,9 @@ import org.jetbrains.exposed.sql.insertIgnore
 import com.battleon.UserCardCollection
 import com.battleon.UserProfileCosmetics
 import org.jetbrains.exposed.sql.transactions.TransactionManager
+import kotlinx.serialization.Serializable
 
+@Serializable
 data class SoloRewardClaimResult(
     val success: Boolean,
     val rewardGranted: Boolean,

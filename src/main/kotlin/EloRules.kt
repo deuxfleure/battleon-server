@@ -2,6 +2,7 @@ package com.battleon
 
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlinx.serialization.Serializable
 
 object EloRules {
 
@@ -17,6 +18,7 @@ object EloRules {
 
     private const val CONSOLATION_DIVISOR = 2
 
+    @Serializable
     data class EloChange(
         val previousElo: Int,
         val baseChange: Int,
