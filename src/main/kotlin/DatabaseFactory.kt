@@ -28,7 +28,9 @@ object DatabaseFactory {
                 UserSoloMissionProgress,
                 UserRunes,
                 UserSoloRuneLoadout,
-                UserBoosterPurchases
+                UserBoosterPurchases,
+                MatchmakingDailyRewards,
+                MatchmakingSecretDraws
             )
         }
         PlayerProgressInitializer.initializeAllPlayers()

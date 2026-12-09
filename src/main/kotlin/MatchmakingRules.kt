@@ -5,6 +5,22 @@ object MatchmakingRules {
     const val ALTERNATIVE_OFFER_INTERVAL_SECONDS = 600L
     const val SEARCH_INACTIVITY_TIMEOUT_SECONDS = 30L
 
+    // Récompenses de patience
+    const val PATIENCE_XP_DELAY_SECONDS = 300L
+    const val PATIENCE_GEMS_DELAY_SECONDS = 600L
+    const val PATIENCE_DUST_DELAY_SECONDS = 900L
+    const val PATIENCE_SECRET_DELAY_SECONDS = 3600L
+
+    const val PATIENCE_XP_REWARD = 5L
+    const val PATIENCE_GEMS_REWARD = 5
+    const val PATIENCE_DUST_REWARD = 5
+
+    // Probabilités du tirage secret
+    const val SECRET_DRAW_RANGE = 10_000
+    const val SECRET_CRAFT_CHANCES = 1
+    const val SECRET_BOOSTER_CHANCES = 10
+    const val SECRET_COSMETIC_CHANCES = 20
+
     /**
      * Tolérance de différence de collection.
      * Modes Classique et Saisonnier.
@@ -39,4 +55,17 @@ object MatchmakingRules {
             else -> Int.MAX_VALUE
         }
     }
+
+    fun isPatienceRewardEligible(
+        mode: MatchmakingMode
+    ): Boolean {
+        return when (mode) {
+            MatchmakingMode.QUICK,
+            MatchmakingMode.SEASON,
+            MatchmakingMode.DECKBUILDING -> true
+
+            MatchmakingMode.RANKED -> false
+        }
+    }
+
 }

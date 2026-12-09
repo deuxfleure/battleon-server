@@ -2,12 +2,22 @@ package com.battleon
 
 import kotlinx.serialization.Serializable
 import kotlin.math.abs
+import java.util.UUID
+
+@Serializable
+data class MatchmakingRewardNotification(
+    val id: String,
+    val type: String,
+    val amount: Long,
+    val secretRewardType: String? = null
+)
 
 @Serializable
 data class MatchmakingStatusResponse(
     val status: String,
     val gameId: String? = null,
-    val message: String
+    val message: String,
+    val rewards: List<MatchmakingRewardNotification> = emptyList()
 )
 
 @Serializable
@@ -40,7 +50,14 @@ private data class WaitingPlayer(
     val joinedAtMillis: Long,
     val lastActivityAtMillis: Long = joinedAtMillis,
     val mode: MatchmakingMode,
-    val slotNumber: Int?
+    val slotNumber: Int?,
+
+    val searchId: String = UUID.randomUUID().toString(),
+
+    val patienceXpProcessed: Boolean = false,
+    val patienceGemsProcessed: Boolean = false,
+    val patienceDustProcessed: Boolean = false,
+    val patienceSecretProcessed: Boolean = false
 )
 
 object MatchmakingManager {
@@ -48,8 +65,49 @@ object MatchmakingManager {
     private val matchedGames = mutableMapOf<Int, String>()
     private val rejectedSearches = mutableMapOf<Int, Pair<MatchmakingMode, MatchmakingStatusResponse>>()
 
+    private val rewardNotifications =
+        mutableMapOf<Int, MutableList<MatchmakingRewardNotification>>()
+
     private fun response(status: String, message: String, gameId: String? = null) =
         MatchmakingStatusResponse(status = status, gameId = gameId, message = message)
+
+    private fun addRewardNotification(
+        player: WaitingPlayer,
+        type: String,
+        amount: Long,
+        secretRewardType: String? = null
+    ) {
+        val notifications =
+            rewardNotifications.getOrPut(player.userId) {
+                mutableListOf()
+            }
+
+        val notificationId = "${player.searchId}:$type"
+
+        if (notifications.any { it.id == notificationId }) {
+            return
+        }
+
+        notifications.add(
+            MatchmakingRewardNotification(
+                id = notificationId,
+                type = type,
+                amount = amount,
+                secretRewardType = secretRewardType
+            )
+        )
+    }
+
+    private fun withRewardNotifications(
+        userId: Int,
+        result: MatchmakingStatusResponse
+    ): MatchmakingStatusResponse {
+        return result.copy(
+            rewards = rewardNotifications[userId]
+                ?.toList()
+                ?: emptyList()
+        )
+    }
 
     private fun clearExpiredSearches() {
         val now = System.currentTimeMillis()
@@ -68,7 +126,10 @@ object MatchmakingManager {
             matchedGames.remove(userId)
             return null
         }
-        return response("MATCH_FOUND", "Adversaire trouvé", gameId)
+        return withRewardNotifications(
+            userId,
+            response("MATCH_FOUND", "Adversaire trouvé", gameId)
+        )
     }
 
     private fun loadPaquet(player: WaitingPlayer): List<Card> =
@@ -123,6 +184,7 @@ object MatchmakingManager {
             return invalidPaquet()
         }
         rejectedSearches.remove(userId)
+        rewardNotifications.remove(userId)
         waitingPlayers[userId] = player
         return tryMatch(player)
     }
@@ -172,10 +234,160 @@ object MatchmakingManager {
         else -> MatchmakingRules.getCollectionTolerance(elapsed(player, now))
     }
 
-    private fun tryMatch(player: WaitingPlayer): MatchmakingStatusResponse {
+
+    private fun processPatienceRewards(
+        player: WaitingPlayer
+    ): WaitingPlayer {
+
+        if (!MatchmakingRules.isPatienceRewardEligible(player.mode)) {
+            return player
+        }
+
+        var updatedPlayer = player
+
+        val elapsedSeconds = elapsed(
+            player,
+            System.currentTimeMillis()
+        )
+
+        // ==========================================
+        // 5 MINUTES : XP
+        // ==========================================
+
+        if (!updatedPlayer.patienceXpProcessed &&
+            elapsedSeconds >= MatchmakingRules.PATIENCE_XP_DELAY_SECONDS
+        ) {
+
+            val grantedXp =
+                MatchmakingRewardService.grantPatienceXp(
+                    userId = player.userId
+                )
+
+            updatedPlayer = updatedPlayer.copy(
+                patienceXpProcessed = true
+            )
+
+            waitingPlayers[player.userId] = updatedPlayer
+
+            if (grantedXp > 0L) {
+                addRewardNotification(
+                    player = updatedPlayer,
+                    type = "XP",
+                    amount = grantedXp
+                )
+            }
+        }
+
+        // ==========================================
+        // 10 MINUTES : GEMMES
+        // ==========================================
+
+        if (!updatedPlayer.patienceGemsProcessed &&
+            elapsedSeconds >= MatchmakingRules.PATIENCE_GEMS_DELAY_SECONDS
+        ) {
+
+            val grantedGems =
+                MatchmakingRewardService.grantDailyReward(
+                    userId = player.userId,
+                    rewardType =
+                        MatchmakingRewardService.DailyRewardType.GEMS
+                )
+
+            updatedPlayer = updatedPlayer.copy(
+                patienceGemsProcessed = true
+            )
+
+            waitingPlayers[player.userId] = updatedPlayer
+
+            if (grantedGems > 0) {
+                addRewardNotification(
+                    player = updatedPlayer,
+                    type = "GEMS",
+                    amount = grantedGems.toLong()
+                )
+            }
+        }
+
+        // ==========================================
+        // 15 MINUTES : POUSSIÈRES
+        // ==========================================
+
+        if (!updatedPlayer.patienceDustProcessed &&
+            elapsedSeconds >= MatchmakingRules.PATIENCE_DUST_DELAY_SECONDS
+        ) {
+
+            val grantedDust =
+                MatchmakingRewardService.grantDailyReward(
+                    userId = player.userId,
+                    rewardType =
+                        MatchmakingRewardService.DailyRewardType.DUST
+                )
+
+            updatedPlayer = updatedPlayer.copy(
+                patienceDustProcessed = true
+            )
+
+            waitingPlayers[player.userId] = updatedPlayer
+
+            if (grantedDust > 0) {
+                addRewardNotification(
+                    player = updatedPlayer,
+                    type = "DUST",
+                    amount = grantedDust.toLong()
+                )
+            }
+        }
+
+        // ==========================================
+        // 60 MINUTES : TIRAGE SECRET
+        // ==========================================
+
+        if (!updatedPlayer.patienceSecretProcessed &&
+            elapsedSeconds >= MatchmakingRules.PATIENCE_SECRET_DELAY_SECONDS
+        ) {
+
+            val draw =
+                MatchmakingRewardService.performSecretDraw(
+                    userId = player.userId,
+                    searchId = player.searchId,
+                    mode = player.mode,
+                    searchStartedAtMillis = player.joinedAtMillis
+                )
+
+            updatedPlayer = updatedPlayer.copy(
+                patienceSecretProcessed = true
+            )
+
+            waitingPlayers[player.userId] = updatedPlayer
+
+            addRewardNotification(
+                player = updatedPlayer,
+                type = "SECRET_DRAW",
+                amount = if (
+                    draw.rewardType ==
+                    MatchmakingRewardService.SecretRewardType.NONE
+                ) {
+                    0L
+                } else {
+                    1L
+                },
+                secretRewardType = draw.rewardType.name
+            )
+        }
+
+        return updatedPlayer
+    }
+
+
+    private fun tryMatch(
+        waitingPlayer: WaitingPlayer
+    ): MatchmakingStatusResponse {
+
+        val player = waitingPlayer
         if (GameManager.hasActiveGame(player.userId)) {
             return rejectSearch(player, response("ACTIVE_GAME", "Une partie est déjà en cours"))
         }
+        processPatienceRewards(player)
         val now = System.currentTimeMillis()
         val candidates = waitingPlayers.values.filter { opponent ->
             opponent.userId != player.userId && opponent.mode == player.mode &&
@@ -195,14 +407,24 @@ object MatchmakingManager {
                 rejectSearch(opponent, invalidPaquet())
                 continue
             }
+            processPatienceRewards(opponent)
             val game = createGame(player, opponent, playerCards, opponentCards)
             waitingPlayers.remove(player.userId)
             waitingPlayers.remove(opponent.userId)
             matchedGames[player.userId] = game.gameId
             matchedGames[opponent.userId] = game.gameId
-            return response("MATCH_FOUND", "Adversaire trouvé", game.gameId)
+            return withRewardNotifications(
+                player.userId,
+                response("MATCH_FOUND", "Adversaire trouvé", game.gameId)
+            )
         }
-        return response("SEARCHING", "Recherche en cours depuis ${elapsed(player, now)} secondes")
+        return withRewardNotifications(
+            player.userId,
+            response(
+                "SEARCHING",
+                "Recherche en cours depuis ${elapsed(player, now)} secondes"
+            )
+        )
     }
 
     private fun validatedPaquet(player: WaitingPlayer): List<Card>? = try {
