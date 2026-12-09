@@ -68,6 +68,9 @@ object MatchmakingManager {
     private val rewardNotifications =
         mutableMapOf<Int, MutableList<MatchmakingRewardNotification>>()
 
+    private val closedSearches =
+        mutableMapOf<Int, Long>()
+
     private fun response(status: String, message: String, gameId: String? = null) =
         MatchmakingStatusResponse(status = status, gameId = gameId, message = message)
 
@@ -109,21 +112,72 @@ object MatchmakingManager {
         )
     }
 
+    private fun clearSearchNotifications(userId: Int) {
+        rewardNotifications.remove(userId)
+        rejectedSearches.remove(userId)
+        closedSearches.remove(userId)
+    }
+
+    private fun retainClosedSearch(
+        userId: Int,
+        closedAtMillis: Long = System.currentTimeMillis()
+    ) {
+        if (
+            rewardNotifications.containsKey(userId) ||
+            rejectedSearches.containsKey(userId)
+        ) {
+            closedSearches.putIfAbsent(
+                userId,
+                closedAtMillis
+            )
+        }
+    }
+
     private fun clearExpiredSearches() {
+
         val now = System.currentTimeMillis()
 
         val timeoutMillis =
             MatchmakingRules.SEARCH_INACTIVITY_TIMEOUT_SECONDS * 1000L
 
-        waitingPlayers.entries.removeAll { entry ->
-            now - entry.value.lastActivityAtMillis >= timeoutMillis
+        val retentionMillis =
+            MatchmakingRules.NOTIFICATION_RETENTION_SECONDS * 1000L
+
+        // Expiration des recherches abandonnées.
+        val expiredPlayers = waitingPlayers.values.filter { player ->
+            now - player.lastActivityAtMillis >= timeoutMillis
+        }
+
+        expiredPlayers.forEach { player ->
+
+            waitingPlayers.remove(player.userId)
+
+            retainClosedSearch(
+                userId = player.userId,
+                closedAtMillis =
+                    player.lastActivityAtMillis + timeoutMillis
+            )
+        }
+
+        // Nettoyage des anciennes recherches terminées.
+        val expiredNotifications = closedSearches
+            .filterValues { closedAtMillis ->
+                now - closedAtMillis >= retentionMillis
+            }
+            .keys
+            .toList()
+
+        expiredNotifications.forEach { userId ->
+            clearSearchNotifications(userId)
         }
     }
+
     private fun activeMatch(userId: Int): MatchmakingStatusResponse? {
         val gameId = matchedGames[userId] ?: return null
         val game = GameManager.getGame(gameId)
         if (game == null || game.isFinished) {
             matchedGames.remove(userId)
+            clearSearchNotifications(userId)
             return null
         }
         return withRewardNotifications(
@@ -139,10 +193,22 @@ object MatchmakingManager {
             ranked = player.mode == MatchmakingMode.RANKED
         )
 
-    private fun rejectSearch(player: WaitingPlayer, result: MatchmakingStatusResponse): MatchmakingStatusResponse {
+    private fun rejectSearch(
+        player: WaitingPlayer,
+        result: MatchmakingStatusResponse
+    ): MatchmakingStatusResponse {
+
         waitingPlayers.remove(player.userId)
-        rejectedSearches[player.userId] = player.mode to result
-        return result
+
+        rejectedSearches[player.userId] =
+            player.mode to result
+
+        retainClosedSearch(player.userId)
+
+        return withRewardNotifications(
+            player.userId,
+            result
+        )
     }
 
     private fun invalidPaquet() = response("INVALID_PAQUET", "Le paquet sélectionné n'est plus valide")
@@ -183,8 +249,7 @@ object MatchmakingManager {
         if (mode.requiresPaquet && validatedPaquet(player) == null) {
             return invalidPaquet()
         }
-        rejectedSearches.remove(userId)
-        rewardNotifications.remove(userId)
+        clearSearchNotifications(userId)
         waitingPlayers[userId] = player
         return tryMatch(player)
     }
@@ -194,11 +259,22 @@ object MatchmakingManager {
         clearExpiredSearches()
         activeMatch(userId)?.let { return it }
         rejectedSearches[userId]?.let { (rejectedMode, result) ->
-            if (rejectedMode == mode) return result
+            if (rejectedMode == mode) {
+                return withRewardNotifications(
+                    userId,
+                    result
+                )
+            }
         }
         val player = waitingPlayers[userId]
         if (player == null || player.mode != mode) {
-            return response("NOT_SEARCHING", "Aucune recherche en cours")
+            return withRewardNotifications(
+                userId,
+                response(
+                    "NOT_SEARCHING",
+                    "Aucune recherche en cours"
+                )
+            )
         }
 
         val updatedPlayer = player.copy(
@@ -211,12 +287,35 @@ object MatchmakingManager {
     }
 
     @Synchronized
-    fun cancelSearch(userId: Int, mode: MatchmakingMode): MatchmakingStatusResponse {
+    fun cancelSearch(
+        userId: Int,
+        mode: MatchmakingMode
+    ): MatchmakingStatusResponse {
+
         clearExpiredSearches()
+
         activeMatch(userId)?.let { return it }
-        if (waitingPlayers[userId]?.mode == mode) waitingPlayers.remove(userId)
-        if (rejectedSearches[userId]?.first == mode) rejectedSearches.remove(userId)
-        return response("CANCELLED", "Recherche annulée")
+
+        val player = waitingPlayers[userId]
+
+        if (player != null && player.mode == mode) {
+
+            if (!GameManager.hasActiveGame(userId)) {
+                processPatienceRewards(player)
+            }
+
+            waitingPlayers.remove(userId)
+            retainClosedSearch(userId)
+        }
+
+        if (rejectedSearches[userId]?.first == mode) {
+            rejectedSearches.remove(userId)
+        }
+
+        return withRewardNotifications(
+            userId,
+            response("CANCELLED", "Recherche annulée")
+        )
     }
 
     private fun elapsed(player: WaitingPlayer, now: Long): Long =
@@ -503,13 +602,22 @@ object MatchmakingManager {
 
     @Synchronized
     fun clearMatchedGame(userId: Int) {
-        matchedGames.remove(userId)
+        if (matchedGames.remove(userId) != null) {
+            clearSearchNotifications(userId)
+        }
     }
 
     @Synchronized
     fun clearMatchedGameForGame(game: GameState) {
-        listOfNotNull(game.playerUserId, game.opponentUserId).forEach { userId ->
-            if (matchedGames[userId] == game.gameId) matchedGames.remove(userId)
+
+        listOfNotNull(
+            game.playerUserId,
+            game.opponentUserId
+        ).forEach { userId ->
+
+            if (matchedGames[userId] == game.gameId) {
+                clearMatchedGame(userId)
+            }
         }
     }
 }

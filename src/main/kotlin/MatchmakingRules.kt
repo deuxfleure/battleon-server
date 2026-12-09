@@ -1,9 +1,8 @@
 package com.battleon
 
 object MatchmakingRules {
-
-    const val ALTERNATIVE_OFFER_INTERVAL_SECONDS = 600L
     const val SEARCH_INACTIVITY_TIMEOUT_SECONDS = 30L
+    const val NOTIFICATION_RETENTION_SECONDS = 300L
 
     // Récompenses de patience
     const val PATIENCE_XP_DELAY_SECONDS = 300L
@@ -62,9 +61,8 @@ object MatchmakingRules {
         return when (mode) {
             MatchmakingMode.QUICK,
             MatchmakingMode.SEASON,
-            MatchmakingMode.DECKBUILDING -> true
-
-            MatchmakingMode.RANKED -> false
+            MatchmakingMode.DECKBUILDING,
+            MatchmakingMode.RANKED -> true
         }
     }
 

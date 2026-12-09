@@ -157,6 +157,7 @@ object PaquetService {
     // PREPARATION D'UN PAQUET POUR LE COMBAT
     // =====================================================
 
+
     fun getPaquetCardsForCombat(
         userId: Int,
         slotNumber: Int,
@@ -167,30 +168,60 @@ object PaquetService {
             "INVALID_SLOT_NUMBER"
         }
 
-        val slot = getPaquetSlots(userId)
-            .firstOrNull { it.slotNumber == slotNumber }
-            ?: error("SLOT_NOT_FOUND")
+        return transaction {
 
-        require(slot.isUnlocked) {
-            "SLOT_LOCKED"
-        }
+            val profile = UserProfile
+                .selectAll()
+                .where { UserProfile.userAuthId eq userId }
+                .forUpdate()
+                .singleOrNull()
+                ?: error("Profil introuvable")
 
-        val isValid = if (ranked) {
-            slot.validation.rankedReady
-        } else {
-            slot.validation.standardReady
-        }
+            val hasBattlePass =
+                profile[UserProfile.hasBattlePass]
 
-        require(isValid) {
-            "INVALID_PAQUET"
-        }
+            val row = UserPaquetSlots
+                .selectAll()
+                .where {
+                    (UserPaquetSlots.userAuthId eq userId) and
+                            (UserPaquetSlots.slotNumber eq slotNumber)
+                }
+                .singleOrNull()
+                ?: error("SLOT_NOT_FOUND")
 
-        return slot.paquetCards.flatMap { entry ->
-            List(entry.quantity) {
-                CardCatalog.getCard(entry.cardId)
+            require(isSlotUnlocked(row, hasBattlePass)) {
+                "SLOT_LOCKED"
+            }
+
+            require(
+                row[UserPaquetSlots.validatedBanVersion] ==
+                        RankedBanService.getBanVersion()
+            ) {
+                "INVALID_PAQUET"
+            }
+
+            val isValid = if (ranked) {
+                row[UserPaquetSlots.rankedReady]
+            } else {
+                row[UserPaquetSlots.standardReady]
+            }
+
+            require(isValid) {
+                "INVALID_PAQUET"
+            }
+
+            val cards = json.decodeFromString<List<PaquetCardEntry>>(
+                row[UserPaquetSlots.paquetCards]
+            )
+
+            cards.flatMap { entry ->
+                List(entry.quantity) {
+                    CardCatalog.getCard(entry.cardId)
+                }
             }
         }
     }
+
 
     // =====================================================
     // SAUVEGARDE D'UN PAQUET
