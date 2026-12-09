@@ -2732,6 +2732,13 @@ object GameManager {
         card: Card,
         isPlayer: Boolean
     ): Boolean {
+        if (game.tavernType == TavernType.INDIVIDUAL) {
+            // TODO (LÉGENDAIRE) : interdire le recrutement
+            // d'une carte légendaire si le joueur en possède
+            // déjà une dans son circuit de combat.
+            return false
+        }
+
         val limit = card.purchaseLimit ?: return false
 
         val purchasedMap = if (isPlayer) {

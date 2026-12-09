@@ -18,25 +18,6 @@ object PaquetService {
     // COLLECTION DU JOUEUR
     // =====================================================
 
-    private fun getOwnedCopies(userId: Int): Map<CardId, Int> {
-
-        val ownedRows = UserCardCollection
-            .selectAll()
-            .where {
-                (UserCardCollection.userAuthId eq userId) and
-                        (UserCardCollection.isOwned eq true)
-            }
-            .associate { row ->
-                row[UserCardCollection.cardId] to
-                        row[UserCardCollection.ownedCopies]
-            }
-
-        return CardCatalog.getAllCards().associate { card ->
-            card.id to (ownedRows[card.id.name] ?: 0)
-                .coerceIn(0, PaquetRules.DEFAULT_COPY_LIMIT)
-        }
-    }
-
     fun getRules(): PaquetRulesDto {
         return PaquetRulesDto(
             minCards = PaquetRules.MIN_CARDS,
@@ -148,7 +129,7 @@ object PaquetService {
                 ?: error("Profil introuvable")
 
             val hasBattlePass = profile[UserProfile.hasBattlePass]
-            val ownedCopies = getOwnedCopies(userId)
+            val ownedCopies = UserService.getOwnedCopies(userId)
 
             val rows = UserPaquetSlots
                 .selectAll()
@@ -277,7 +258,7 @@ object PaquetService {
                 )
             }
 
-            val ownedCopies = getOwnedCopies(userId)
+            val ownedCopies = UserService.getOwnedCopies(userId)
 
             val validation = PaquetValidator.validate(
                 paquetCards = request.paquetCards,

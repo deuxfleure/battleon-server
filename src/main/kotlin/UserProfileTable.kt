@@ -19,6 +19,15 @@ object UserProfile : Table("user_profile") {
     val gems = integer("gems").default(0)
     val dust = integer("dust").default(0)
 
+    // Progression du joueur
+    val xp = long("xp").default(0L)
+    val discoveryXp = long("discovery_xp").default(0L)
+
+    // Récompenses de montée de niveau
+    val cosmeticTokens = integer("cosmetic_tokens").default(0)
+    val craftTokens = integer("craft_tokens").default(0)
+    val freeBoosters = integer("free_boosters").default(0)
+
     val email = varchar("email", 100).nullable()
 
     val language = varchar("language", 10).default("FR")

@@ -447,6 +447,36 @@ object UserService {
         }
     }
 
+    fun getElo(userId: Int): Int {
+        return transaction {
+            UserProfile.selectAll()
+                .where { UserProfile.userAuthId eq userId }
+                .singleOrNull()
+                ?.get(UserProfile.elo)
+                ?: error("PROFILE_NOT_FOUND")
+        }
+    }
+
+    fun getOwnedCopies(userId: Int): Map<CardId, Int> {
+        return transaction {
+            val ownedRows = UserCardCollection
+                .selectAll()
+                .where {
+                    (UserCardCollection.userAuthId eq userId) and
+                            (UserCardCollection.isOwned eq true)
+                }
+                .associate { row ->
+                    row[UserCardCollection.cardId] to
+                            row[UserCardCollection.ownedCopies]
+                }
+
+            CardCatalog.getAllCards().associate { card ->
+                card.id to (ownedRows[card.id.name] ?: 0)
+                    .coerceIn(0, PaquetRules.DEFAULT_COPY_LIMIT)
+            }
+        }
+    }
+
     fun updateProfile(
         userId: Int,
         request: UpdateProfileRequest

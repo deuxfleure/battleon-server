@@ -17,7 +17,7 @@ object DatabaseFactory {
             password = "battleon123$"
         )
         transaction {
-            SchemaUtils.create(
+            SchemaUtils.createMissingTablesAndColumns(
                 UserAuth,
                 UserProfile,
                 UserCardCollection,
