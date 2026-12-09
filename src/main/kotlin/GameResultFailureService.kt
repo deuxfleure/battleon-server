@@ -14,6 +14,12 @@ import java.sql.SQLRecoverableException
 
 object GameResultFailureService {
 
+    enum class FailureRecordingStatus {
+        RECORDED,
+        ALREADY_PROCESSED,
+        ALREADY_RESOLVED
+    }
+
     private val resultJsonFormat = Json {
         encodeDefaults = true
     }
@@ -62,7 +68,7 @@ object GameResultFailureService {
         firstFailureAtMillis: Long,
         terminalFailure: Boolean,
         commitUncertain: Boolean
-    ): Boolean = transaction {
+    ): FailureRecordingStatus = transaction {
 
         maxAttempts = 1
 
@@ -89,7 +95,7 @@ object GameResultFailureService {
                 gameId eq game.gameId
             }
 
-            return@transaction false
+            return@transaction FailureRecordingStatus.ALREADY_PROCESSED
         }
 
         val serializedResult =
@@ -136,7 +142,7 @@ object GameResultFailureService {
                 existing[FailedGameResults.resolutionStatus]
                 in setOf("RESOLVED", "DISMISSED")
             ) {
-                return@transaction false
+                return@transaction FailureRecordingStatus.ALREADY_RESOLVED
             }
 
             val updated = FailedGameResults.update({
@@ -172,6 +178,6 @@ object GameResultFailureService {
             }
         }
 
-        true
+        FailureRecordingStatus.RECORDED
     }
 }

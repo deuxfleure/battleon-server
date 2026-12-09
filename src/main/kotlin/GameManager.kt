@@ -2585,6 +2585,7 @@ object GameManager {
 
         val finishedGame = game.copy(
             isFinished = true,
+            resultStatus = GameResultStatus.PENDING,
             result = result,
             endReason = GameEndReason.DISCONNECTION,
             finishedAtMillis = now,
@@ -2625,12 +2626,13 @@ object GameManager {
     private fun submitGameResult(game: GameState) {
 
         if (!game.isFinished) return
-        if (game.resultRecorded) return
+
+        if (game.resultStatus != GameResultStatus.PENDING) return
 
         GameResultProcessingManager.submit(
             scope = resultProcessingScope,
             game = game,
-            onCompleted = { processingResult ->
+            onCompleted = { outcome ->
 
                 withGameLock(game.gameId) {
 
@@ -2639,36 +2641,52 @@ object GameManager {
                     if (
                         currentGame != null &&
                         currentGame.isFinished &&
-                        !currentGame.resultRecorded
+                        currentGame.resultStatus ==
+                        GameResultStatus.PENDING
                     ) {
 
-                        val soloReward =
-                            processingResult.pveResult?.soloReward
+                        val processingResult = outcome.result
 
-                        val recordedGame = if (soloReward != null) {
+                        val pvpResult = processingResult?.pvpResult
+                        val pveResult = processingResult?.pveResult
+                        val soloReward = pveResult?.soloReward
 
-                            currentGame.copy(
-                                resultRecorded = true,
+                        val recordedGame = currentGame.copy(
+                            resultStatus = outcome.status,
 
-                                soloRewardGranted =
-                                    soloReward.rewardGranted,
+                            playerXpReward =
+                                pvpResult?.playerReward?.xp ?: pveResult?.xp,
 
-                                soloRewardGems = soloReward.gems,
-                                soloRewardDust = soloReward.dust,
+                            opponentXpReward =
+                                pvpResult?.opponentReward?.xp,
 
-                                soloRewardRuneIds = soloReward.runeIds,
-                                soloRewardCardIds = soloReward.cardIds,
-                                soloRewardTitleIds = soloReward.titleIds,
-                                soloRewardAvatarIds = soloReward.avatarIds,
-                                soloRewardSkinIds = soloReward.skinIds
-                            )
+                            playerEloChange =
+                                pvpResult?.playerReward?.elo,
 
-                        } else {
+                            opponentEloChange =
+                                pvpResult?.opponentReward?.elo,
 
-                            currentGame.copy(
-                                resultRecorded = true
-                            )
-                        }
+                            soloRewardGranted =
+                                soloReward?.rewardGranted ?: false,
+
+                            soloRewardGems = soloReward?.gems ?: 0,
+                            soloRewardDust = soloReward?.dust ?: 0,
+
+                            soloRewardRuneIds =
+                                soloReward?.runeIds.orEmpty(),
+
+                            soloRewardCardIds =
+                                soloReward?.cardIds.orEmpty(),
+
+                            soloRewardTitleIds =
+                                soloReward?.titleIds.orEmpty(),
+
+                            soloRewardAvatarIds =
+                                soloReward?.avatarIds.orEmpty(),
+
+                            soloRewardSkinIds =
+                                soloReward?.skinIds.orEmpty()
+                        )
 
                         games[game.gameId] = recordedGame
                     }
@@ -4773,6 +4791,7 @@ object GameManager {
                         updatedGame = if (outcome.isFinished) {
                             val finishedGame = workingGame.copy(
                                 isFinished = true,
+                                resultStatus = GameResultStatus.PENDING,
                                 result = outcome.result,
                                 endReason = GameEndReason.NATURAL,
                                 finishedAtMillis = System.currentTimeMillis(),
@@ -5285,6 +5304,7 @@ object GameManager {
 
         val finishedGame = game.copy(
             isFinished = true,
+            resultStatus = GameResultStatus.PENDING,
             result = result,
             endReason = GameEndReason.FORFEIT,
             finishedAtMillis = System.currentTimeMillis(),

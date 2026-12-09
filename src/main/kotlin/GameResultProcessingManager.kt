@@ -11,6 +11,11 @@ import java.util.concurrent.ConcurrentHashMap
 
 object GameResultProcessingManager {
 
+    data class ProcessingOutcome(
+        val status: GameResultStatus,
+        val result: GameResultService.ProcessingResult? = null
+    )
+
     private val activeProcessing =
         ConcurrentHashMap.newKeySet<String>()
 
@@ -21,7 +26,7 @@ object GameResultProcessingManager {
     fun submit(
         scope: CoroutineScope,
         game: GameState,
-        onCompleted: (GameResultService.ProcessingResult) -> Unit
+        onCompleted: (ProcessingOutcome) -> Unit
     ): Boolean {
 
         require(game.isFinished) {
@@ -38,20 +43,20 @@ object GameResultProcessingManager {
 
         val job = scope.launch(Dispatchers.IO) {
 
-            val result = processWithRetries(game)
+            val outcome = processWithRetries(game)
 
-            if (result != null) {
-                try {
-                    onCompleted(result)
-                } catch (e: Exception) {
+            try {
+                onCompleted(outcome)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
 
-                    System.err.println(
-                        "[GAME_RESULT_CALLBACK_FAILED] " +
-                                "gameId=${game.gameId}"
-                    )
+                System.err.println(
+                    "[GAME_RESULT_CALLBACK_FAILED] " +
+                            "gameId=${game.gameId}"
+                )
 
-                    e.printStackTrace()
-                }
+                e.printStackTrace()
             }
         }
 
@@ -64,7 +69,7 @@ object GameResultProcessingManager {
 
     private suspend fun processWithRetries(
         game: GameState
-    ): GameResultService.ProcessingResult? {
+    ): ProcessingOutcome {
 
         val finishedAtMillis =
             requireNotNull(game.finishedAtMillis)
@@ -99,7 +104,10 @@ object GameResultProcessingManager {
                     break
                 }
 
-                return result
+                return ProcessingOutcome(
+                    status = GameResultStatus.PROCESSED,
+                    result = result
+                )
 
             } catch (e: CancellationException) {
                 throw e
@@ -134,7 +142,7 @@ object GameResultProcessingManager {
                             now + retryDelaySeconds * 1_000L <
                             deadlineMillis
 
-                recordFailureSafely(
+                val failureStatus = recordFailureSafely(
                     game = game,
                     error = e,
                     attemptCount = attemptCount,
@@ -143,8 +151,35 @@ object GameResultProcessingManager {
                     commitUncertain = commitUncertain
                 )
 
+                when (failureStatus) {
+
+                    GameResultFailureService.FailureRecordingStatus
+                        .ALREADY_PROCESSED -> {
+
+                        return ProcessingOutcome(
+                            status = GameResultStatus.PROCESSED
+                        )
+                    }
+
+                    GameResultFailureService.FailureRecordingStatus
+                        .ALREADY_RESOLVED -> {
+
+                        return ProcessingOutcome(
+                            status = GameResultStatus.UNCERTAIN
+                        )
+                    }
+
+                    else -> Unit
+                }
+
                 if (!canRetry) {
-                    return null
+                    return ProcessingOutcome(
+                        status = if (commitUncertain) {
+                            GameResultStatus.UNCERTAIN
+                        } else {
+                            GameResultStatus.FAILED
+                        }
+                    )
                 }
 
                 delay(
@@ -153,7 +188,7 @@ object GameResultProcessingManager {
             }
         }
 
-        recordFailureSafely(
+        val failureStatus = recordFailureSafely(
             game = game,
             error = lastError ?: IllegalStateException(
                 "GAME_RESULT_EXPIRED"
@@ -165,7 +200,26 @@ object GameResultProcessingManager {
             commitUncertain = commitUncertain
         )
 
-        return null
+        return ProcessingOutcome(
+            status = when {
+
+                failureStatus ==
+                        GameResultFailureService.FailureRecordingStatus
+                            .ALREADY_PROCESSED ->
+                    GameResultStatus.PROCESSED
+
+                failureStatus ==
+                        GameResultFailureService.FailureRecordingStatus
+                            .ALREADY_RESOLVED ->
+                    GameResultStatus.UNCERTAIN
+
+                commitUncertain ->
+                    GameResultStatus.UNCERTAIN
+
+                else ->
+                    GameResultStatus.FAILED
+            }
+        )
     }
 
     private fun recordFailureSafely(
@@ -175,7 +229,7 @@ object GameResultProcessingManager {
         firstFailureAtMillis: Long,
         terminalFailure: Boolean,
         commitUncertain: Boolean
-    ) {
+    ): GameResultFailureService.FailureRecordingStatus? {
 
         System.err.println(
             "[GAME_RESULT_FAILURE] " +
@@ -190,7 +244,7 @@ object GameResultProcessingManager {
 
         try {
 
-            GameResultFailureService.recordFailure(
+            return GameResultFailureService.recordFailure(
                 game = game,
                 error = error,
                 attemptCount = attemptCount,
@@ -233,6 +287,7 @@ object GameResultProcessingManager {
 
                 serializationError.printStackTrace()
             }
+            return null
         }
     }
 }

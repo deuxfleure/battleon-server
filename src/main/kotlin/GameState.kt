@@ -158,6 +158,15 @@ enum class GameEndReason {
     DISCONNECTION
 }
 
+@Serializable
+enum class GameResultStatus {
+    NOT_STARTED,
+    PENDING,
+    PROCESSED,
+    FAILED,
+    UNCERTAIN
+}
+
 
 @Serializable
 data class GameState(
@@ -221,7 +230,13 @@ data class GameState(
 
     val isFinished: Boolean = false,
     val result: String? = null,
-    val resultRecorded: Boolean = false,
+    val resultStatus: GameResultStatus = GameResultStatus.NOT_STARTED,
+
+    val playerXpReward: PlayerProgressionService.XpGrantResult? = null,
+    val opponentXpReward: PlayerProgressionService.XpGrantResult? = null,
+
+    val playerEloChange: EloRules.EloChange? = null,
+    val opponentEloChange: EloRules.EloChange? = null,
 
     val endReason: GameEndReason? = null,
     val loserHpBeforeForcedDefeat: Int? = null,
