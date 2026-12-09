@@ -201,6 +201,23 @@ object PaquetService {
         slotNumber: Int,
         request: SavePaquetRequest
     ): SavePaquetResponse {
+        return MatchmakingManager.savePaquetIfAllowed(
+            userId = userId,
+            slotNumber = slotNumber
+        ) {
+            savePaquetInternal(
+                userId = userId,
+                slotNumber = slotNumber,
+                request = request
+            )
+        }
+    }
+
+    private fun savePaquetInternal(
+        userId: Int,
+        slotNumber: Int,
+        request: SavePaquetRequest
+    ): SavePaquetResponse {
 
         if (!PaquetRules.isValidSlotNumber(slotNumber)) {
             return SavePaquetResponse(

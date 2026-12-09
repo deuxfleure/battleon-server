@@ -310,7 +310,8 @@ fun Application.configureRouting() {
                 val status = when {
                     result.success -> HttpStatusCode.OK
 
-                    result.error == "SLOT_LOCKED" ->
+                    result.error == "SLOT_LOCKED" ||
+                            result.error == "PAQUET_MODIFICATION_FORBIDDEN" ->
                         HttpStatusCode.Forbidden
 
                     result.error == "SLOT_NOT_FOUND" ||
