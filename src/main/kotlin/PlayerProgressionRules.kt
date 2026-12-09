@@ -69,7 +69,11 @@ object PlayerProgressionRules {
      *
      * Le premier jour correspond à daysSinceLaunch = 1.
      */
-    fun getStandardXpCap(daysSinceLaunch: Long): Long {
+    fun getStandardXpCap(daysSinceLaunch: Long?): Long {
+        if (daysSinceLaunch == null) {
+            return Long.MAX_VALUE
+        }
+
         return daysSinceLaunch.coerceAtLeast(0L) *
                 DAILY_XP_CAP
     }
@@ -82,7 +86,7 @@ object PlayerProgressionRules {
     fun getRemainingStandardXp(
         totalXp: Long,
         discoveryXp: Long,
-        daysSinceLaunch: Long
+        daysSinceLaunch: Long?
     ): Long {
         require(totalXp >= 0L)
         require(discoveryXp in 0L..totalXp)

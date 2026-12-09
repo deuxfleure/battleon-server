@@ -18,7 +18,8 @@ data class MatchmakingJoinRequest(
 enum class MatchmakingMode {
     QUICK,
     RANKED,
-    SEASON
+    SEASON,
+    DECKBUILDING
 }
 
 fun parseMatchmakingMode(mode: String?): MatchmakingMode {

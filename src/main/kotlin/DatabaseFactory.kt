@@ -32,5 +32,6 @@ object DatabaseFactory {
             )
         }
         PlayerProgressInitializer.initializeAllPlayers()
+        PlayerProgressionConfig.validateConfiguration()
     }
 }
