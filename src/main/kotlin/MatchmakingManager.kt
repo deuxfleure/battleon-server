@@ -68,8 +68,13 @@ object MatchmakingManager {
     private val rewardNotifications =
         mutableMapOf<Int, MutableList<MatchmakingRewardNotification>>()
 
+    private data class ClosedSearch(
+        val mode: MatchmakingMode,
+        val closedAtMillis: Long
+    )
+
     private val closedSearches =
-        mutableMapOf<Int, Long>()
+        mutableMapOf<Int, ClosedSearch>()
 
     private fun response(status: String, message: String, gameId: String? = null) =
         MatchmakingStatusResponse(status = status, gameId = gameId, message = message)
@@ -120,17 +125,16 @@ object MatchmakingManager {
 
     private fun retainClosedSearch(
         userId: Int,
+        mode: MatchmakingMode,
         closedAtMillis: Long = System.currentTimeMillis()
     ) {
-        if (
-            rewardNotifications.containsKey(userId) ||
-            rejectedSearches.containsKey(userId)
-        ) {
-            closedSearches.putIfAbsent(
-                userId,
-                closedAtMillis
+        closedSearches.putIfAbsent(
+            userId,
+            ClosedSearch(
+                mode = mode,
+                closedAtMillis = closedAtMillis
             )
-        }
+        )
     }
 
     private fun clearExpiredSearches() {
@@ -154,6 +158,7 @@ object MatchmakingManager {
 
             retainClosedSearch(
                 userId = player.userId,
+                mode = player.mode,
                 closedAtMillis =
                     player.lastActivityAtMillis + timeoutMillis
             )
@@ -161,8 +166,8 @@ object MatchmakingManager {
 
         // Nettoyage des anciennes recherches terminées.
         val expiredNotifications = closedSearches
-            .filterValues { closedAtMillis ->
-                now - closedAtMillis >= retentionMillis
+            .filterValues { closedSearch ->
+                now - closedSearch.closedAtMillis >= retentionMillis
             }
             .keys
             .toList()
@@ -203,7 +208,10 @@ object MatchmakingManager {
         rejectedSearches[player.userId] =
             player.mode to result
 
-        retainClosedSearch(player.userId)
+        retainClosedSearch(
+            userId = player.userId,
+            mode = player.mode
+        )
 
         return withRewardNotifications(
             player.userId,
@@ -258,9 +266,15 @@ object MatchmakingManager {
     }
 
     @Synchronized
-    fun getStatus(userId: Int, mode: MatchmakingMode): MatchmakingStatusResponse {
+    fun getStatus(
+        userId: Int,
+        mode: MatchmakingMode
+    ): MatchmakingStatusResponse {
+
         clearExpiredSearches()
+
         activeMatch(userId)?.let { return it }
+
         rejectedSearches[userId]?.let { (rejectedMode, result) ->
             if (rejectedMode == mode) {
                 return withRewardNotifications(
@@ -269,15 +283,21 @@ object MatchmakingManager {
                 )
             }
         }
+
         val player = waitingPlayers[userId]
+
         if (player == null || player.mode != mode) {
-            return withRewardNotifications(
-                userId,
-                response(
-                    "NOT_SEARCHING",
-                    "Aucune recherche en cours"
-                )
+
+            val result = response(
+                "NOT_SEARCHING",
+                "Aucune recherche en cours"
             )
+
+            return if (closedSearches[userId]?.mode == mode) {
+                withRewardNotifications(userId, result)
+            } else {
+                result
+            }
         }
 
         val updatedPlayer = player.copy(
@@ -301,14 +321,32 @@ object MatchmakingManager {
 
         val player = waitingPlayers[userId]
 
-        if (player != null && player.mode == mode) {
+        if (player != null) {
+
+            if (player.mode != mode) {
+                return response(
+                    "NOT_SEARCHING",
+                    "Aucune recherche en cours pour ce mode"
+                )
+            }
 
             if (!GameManager.hasActiveGame(userId)) {
                 processPatienceRewards(player)
             }
 
             waitingPlayers.remove(userId)
-            retainClosedSearch(userId)
+
+            retainClosedSearch(
+                userId = userId,
+                mode = mode
+            )
+
+        } else if (closedSearches[userId]?.mode != mode) {
+
+            return response(
+                "NOT_SEARCHING",
+                "Aucune recherche en cours pour ce mode"
+            )
         }
 
         if (rejectedSearches[userId]?.first == mode) {
