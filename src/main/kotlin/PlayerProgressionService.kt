@@ -4,6 +4,7 @@ import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.update
 import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.transactions.TransactionManager
 
 object PlayerProgressionService {
 
@@ -31,6 +32,25 @@ object PlayerProgressionService {
         daysSinceLaunch: Long? =
             PlayerProgressionConfig.getDaysSinceLaunch()
     ): XpGrantResult = transaction {
+        grantXpInTransaction(
+            userId = userId,
+            requestedXp = requestedXp,
+            xpType = xpType,
+            daysSinceLaunch = daysSinceLaunch
+        )
+    }
+
+    internal fun grantXpInTransaction(
+        userId: Int,
+        requestedXp: Long,
+        xpType: XpType,
+        daysSinceLaunch: Long? =
+            PlayerProgressionConfig.getDaysSinceLaunch()
+    ): XpGrantResult {
+
+        check(TransactionManager.currentOrNull() != null) {
+            "TRANSACTION_REQUIRED"
+        }
 
         require(requestedXp >= 0L)
 
@@ -158,7 +178,7 @@ object PlayerProgressionService {
             }
         }
 
-        XpGrantResult(
+        return XpGrantResult(
             requestedXp = requestedXp,
             grantedXp = grantedXp,
             totalXp = currentXp,

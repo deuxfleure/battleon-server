@@ -971,6 +971,24 @@ object GameManager {
                             )
         }
     }
+
+    fun abandonActivePveGames(userId: Int) {
+        val activePveGameIds = games.values
+            .filter { game ->
+                !game.isFinished &&
+                        game.playerUserId == userId &&
+                        isAiControlledOpponent(game)
+            }
+            .map { it.gameId }
+
+        activePveGameIds.forEach { gameId ->
+            forfeitGame(
+                gameId = gameId,
+                forfeitingUserId = userId
+            )
+        }
+    }
+
     fun getGame(gameId: String): GameState? {
         val game = games[gameId] ?: return null
         return withAmbushAvailability(game)

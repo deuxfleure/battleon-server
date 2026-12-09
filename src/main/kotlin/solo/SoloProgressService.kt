@@ -10,6 +10,7 @@ import org.jetbrains.exposed.sql.update
 import org.jetbrains.exposed.sql.insertIgnore
 import com.battleon.UserCardCollection
 import com.battleon.UserProfileCosmetics
+import org.jetbrains.exposed.sql.transactions.TransactionManager
 
 data class SoloRewardClaimResult(
     val success: Boolean,
@@ -22,7 +23,8 @@ data class SoloRewardClaimResult(
     val cardIds: List<String> = emptyList(),
     val titleIds: List<String> = emptyList(),
     val avatarIds: List<String> = emptyList(),
-    val skinIds: List<String> = emptyList()
+    val skinIds: List<String> = emptyList(),
+    val firstCompletion: Boolean = false
 )
 
 
@@ -200,20 +202,20 @@ object SoloProgressService {
         missionId: String
     ) {
         transaction {
-            val exists = UserSoloMissionProgress
-                .selectAll()
-                .where {
-                    (UserSoloMissionProgress.userId eq userId) and
-                            (UserSoloMissionProgress.missionId eq missionId)
-                }
-                .any()
+            ensureMissionExistsInTransaction(
+                userId = userId,
+                missionId = missionId
+            )
+        }
+    }
 
-            if (!exists) {
-                UserSoloMissionProgress.insert {
-                    it[UserSoloMissionProgress.userId] = userId
-                    it[UserSoloMissionProgress.missionId] = missionId
-                }
-            }
+    private fun ensureMissionExistsInTransaction(
+        userId: Int,
+        missionId: String
+    ) {
+        UserSoloMissionProgress.insertIgnore {
+            it[UserSoloMissionProgress.userId] = userId
+            it[UserSoloMissionProgress.missionId] = missionId
         }
     }
 
@@ -221,194 +223,210 @@ object SoloProgressService {
         userId: Int,
         missionId: String,
         reward: SoloMissionReward
+    ): SoloRewardClaimResult = transaction {
+        completeCampaignAndClaimRewardInTransaction(
+            userId = userId,
+            missionId = missionId,
+            reward = reward
+        )
+    }
+
+    internal fun completeCampaignAndClaimRewardInTransaction(
+        userId: Int,
+        missionId: String,
+        reward: SoloMissionReward
     ): SoloRewardClaimResult {
-        return transaction {
-            val now = System.currentTimeMillis()
 
-            ensureMissionExists(
-                userId = userId,
-                missionId = missionId
-            )
+        check(TransactionManager.currentOrNull() != null) {
+            "TRANSACTION_REQUIRED"
+        }
 
-            val progress = UserSoloMissionProgress
-                .selectAll()
-                .where {
-                    (UserSoloMissionProgress.userId eq userId) and
-                            (UserSoloMissionProgress.missionId eq missionId)
+        val now = System.currentTimeMillis()
+
+        val profile = UserProfile
+            .selectAll()
+            .where {
+                UserProfile.userAuthId eq userId
+            }
+            .forUpdate()
+            .singleOrNull()
+            ?: error("PROFILE_NOT_FOUND")
+
+        ensureMissionExistsInTransaction(
+            userId = userId,
+            missionId = missionId
+        )
+
+        val progress = UserSoloMissionProgress
+            .selectAll()
+            .where {
+                (UserSoloMissionProgress.userId eq userId) and
+                        (UserSoloMissionProgress.missionId eq missionId)
+            }
+            .forUpdate()
+            .singleOrNull()
+            ?: error("MISSION_PROGRESS_NOT_FOUND")
+
+        val campaignAlreadyCompleted =
+            progress[UserSoloMissionProgress.campaignCompleted]
+
+        val rewardAlreadyClaimed =
+            progress[UserSoloMissionProgress.campaignRewardClaimed]
+
+        if (!rewardAlreadyClaimed) {
+            UserProfile.update({
+                UserProfile.userAuthId eq userId
+            }) {
+                it[gems] = profile[UserProfile.gems] + reward.gems
+                it[dust] = profile[UserProfile.dust] + reward.dust
+            }
+
+            reward.runeIds
+                .filter { it.isNotBlank() }
+                .distinct()
+                .forEach { runeId ->
+                    UserRunes.insertIgnore {
+                        it[UserRunes.userId] = userId
+                        it[UserRunes.runeId] = runeId
+                    }
                 }
-                .singleOrNull()
-                ?: return@transaction SoloRewardClaimResult(
-                    success = false,
-                    rewardGranted = false
-                )
 
-            val campaignAlreadyCompleted =
-                progress[UserSoloMissionProgress.campaignCompleted]
+            reward.cardIds
+                .distinct()
+                .forEach { cardId ->
+                    val existingCard = UserCardCollection
+                        .selectAll()
+                        .where {
+                            (UserCardCollection.userAuthId eq userId) and
+                                    (UserCardCollection.cardId eq cardId.name)
+                        }
+                        .singleOrNull()
 
-            val rewardAlreadyClaimed =
-                progress[UserSoloMissionProgress.campaignRewardClaimed]
+                    if (existingCard == null) {
+                        UserCardCollection.insert {
+                            it[UserCardCollection.userAuthId] = userId
+                            it[UserCardCollection.cardId] = cardId.name
+                            it[UserCardCollection.isOwned] = true
+                            it[UserCardCollection.ownedCopies] = 1
+                            it[UserCardCollection.selectedSkinId] = null
+                        }
+                    } else {
+                        UserCardCollection.update({
+                            (UserCardCollection.userAuthId eq userId) and
+                                    (UserCardCollection.cardId eq cardId.name)
+                        }) {
+                            it[isOwned] = true
+
+                            if (existingCard[UserCardCollection.ownedCopies] < 1) {
+                                it[ownedCopies] = 1
+                            }
+                        }
+                    }
+                }
+
+            fun unlockProfileCosmetic(
+                cosmeticId: String,
+                cosmeticType: String
+            ) {
+                if (cosmeticId.isBlank()) return
+
+                UserProfileCosmetics.insertIgnore {
+                    it[UserProfileCosmetics.userAuthId] = userId
+                    it[UserProfileCosmetics.cosmeticId] = cosmeticId
+                    it[UserProfileCosmetics.cosmeticType] = cosmeticType
+                    it[UserProfileCosmetics.unlockedAtMillis] = now
+                }
+            }
+
+            reward.avatarIds
+                .distinct()
+                .forEach { avatarId ->
+                    unlockProfileCosmetic(avatarId, "AVATAR")
+                }
+
+            reward.titleIds
+                .distinct()
+                .forEach { titleId ->
+                    unlockProfileCosmetic(titleId, "TITLE")
+                }
+
+            reward.skinIds
+                .distinct()
+                .forEach { skinId ->
+                    unlockProfileCosmetic(skinId, "SKIN")
+                }
+        }
+
+        val updated = UserSoloMissionProgress.update({
+            (UserSoloMissionProgress.userId eq userId) and
+                    (UserSoloMissionProgress.missionId eq missionId)
+        }) {
+            it[campaignCompleted] = true
+
+            if (!campaignAlreadyCompleted) {
+                it[campaignCompletedAt] = now
+            }
 
             if (!rewardAlreadyClaimed) {
-                val profile = UserProfile
-                    .selectAll()
-                    .where {
-                        UserProfile.userAuthId eq userId
-                    }
-                    .singleOrNull()
-                    ?: return@transaction SoloRewardClaimResult(
-                        success = false,
-                        rewardGranted = false
-                    )
+                it[campaignRewardClaimed] = true
+            }
+        } > 0
 
-                UserProfile.update({
-                    UserProfile.userAuthId eq userId
-                }) {
-                    it[gems] = profile[UserProfile.gems] + reward.gems
-                    it[dust] = profile[UserProfile.dust] + reward.dust
-                }
+        check(updated) {
+            "MISSION_PROGRESS_UPDATE_FAILED"
+        }
 
+        val rewardGranted = !rewardAlreadyClaimed
+
+        return SoloRewardClaimResult(
+            success = true,
+            rewardGranted = rewardGranted,
+            firstCompletion = !campaignAlreadyCompleted,
+
+            gems = if (rewardGranted) reward.gems else 0,
+            dust = if (rewardGranted) reward.dust else 0,
+
+            runeIds = if (rewardGranted) {
                 reward.runeIds
                     .filter { it.isNotBlank() }
                     .distinct()
-                    .forEach { runeId ->
-                        UserRunes.insertIgnore {
-                            it[UserRunes.userId] = userId
-                            it[UserRunes.runeId] = runeId
-                        }
-                    }
+            } else {
+                emptyList()
+            },
 
+            cardIds = if (rewardGranted) {
                 reward.cardIds
                     .distinct()
-                    .forEach { cardId ->
-                        val existingCard = UserCardCollection
-                            .selectAll()
-                            .where {
-                                (UserCardCollection.userAuthId eq userId) and
-                                        (UserCardCollection.cardId eq cardId.name)
-                            }
-                            .singleOrNull()
+                    .map { it.name }
+            } else {
+                emptyList()
+            },
 
-                        if (existingCard == null) {
-                            UserCardCollection.insert {
-                                it[UserCardCollection.userAuthId] = userId
-                                it[UserCardCollection.cardId] = cardId.name
-                                it[UserCardCollection.isOwned] = true
-                                it[UserCardCollection.ownedCopies] = 1
-                                it[UserCardCollection.selectedSkinId] = null
-                            }
-                        } else {
-                            UserCardCollection.update({
-                                (UserCardCollection.userAuthId eq userId) and
-                                        (UserCardCollection.cardId eq cardId.name)
-                            }) {
-                                it[isOwned] = true
-
-                                if (existingCard[UserCardCollection.ownedCopies] < 1) {
-                                    it[ownedCopies] = 1
-                                }
-                            }
-                        }
-                    }
-
-                fun unlockProfileCosmetic(
-                    cosmeticId: String,
-                    cosmeticType: String
-                ) {
-                    if (cosmeticId.isBlank()) return
-
-                    UserProfileCosmetics.insertIgnore {
-                        it[UserProfileCosmetics.userAuthId] = userId
-                        it[UserProfileCosmetics.cosmeticId] = cosmeticId
-                        it[UserProfileCosmetics.cosmeticType] = cosmeticType
-                        it[UserProfileCosmetics.unlockedAtMillis] = now
-                    }
-                }
-
-                reward.avatarIds
-                    .distinct()
-                    .forEach { avatarId ->
-                        unlockProfileCosmetic(avatarId, "AVATAR")
-                    }
-
+            titleIds = if (rewardGranted) {
                 reward.titleIds
+                    .filter { it.isNotBlank() }
                     .distinct()
-                    .forEach { titleId ->
-                        unlockProfileCosmetic(titleId, "TITLE")
-                    }
+            } else {
+                emptyList()
+            },
 
+            avatarIds = if (rewardGranted) {
+                reward.avatarIds
+                    .filter { it.isNotBlank() }
+                    .distinct()
+            } else {
+                emptyList()
+            },
+
+            skinIds = if (rewardGranted) {
                 reward.skinIds
+                    .filter { it.isNotBlank() }
                     .distinct()
-                    .forEach { skinId ->
-                        unlockProfileCosmetic(skinId, "SKIN")
-                    }
+            } else {
+                emptyList()
             }
+        )
 
-            val updated = UserSoloMissionProgress.update({
-                (UserSoloMissionProgress.userId eq userId) and
-                        (UserSoloMissionProgress.missionId eq missionId)
-            }) {
-                it[campaignCompleted] = true
-
-                if (!campaignAlreadyCompleted) {
-                    it[campaignCompletedAt] = now
-                }
-
-                if (!rewardAlreadyClaimed) {
-                    it[campaignRewardClaimed] = true
-                }
-            } > 0
-
-            val rewardGranted =
-                updated && !rewardAlreadyClaimed
-
-            SoloRewardClaimResult(
-                success = updated,
-                rewardGranted = rewardGranted,
-
-                gems = if (rewardGranted) reward.gems else 0,
-                dust = if (rewardGranted) reward.dust else 0,
-
-                runeIds = if (rewardGranted) {
-                    reward.runeIds
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                } else {
-                    emptyList()
-                },
-
-                cardIds = if (rewardGranted) {
-                    reward.cardIds
-                        .distinct()
-                        .map { it.name }
-                } else {
-                    emptyList()
-                },
-
-                titleIds = if (rewardGranted) {
-                    reward.titleIds
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                } else {
-                    emptyList()
-                },
-
-                avatarIds = if (rewardGranted) {
-                    reward.avatarIds
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                } else {
-                    emptyList()
-                },
-
-                skinIds = if (rewardGranted) {
-                    reward.skinIds
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                } else {
-                    emptyList()
-                }
-            )
-        }
     }
 
 }

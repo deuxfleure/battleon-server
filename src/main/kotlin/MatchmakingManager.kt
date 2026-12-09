@@ -231,6 +231,9 @@ object MatchmakingManager {
             System.err.println("[WARNING][MATCHMAKING] User $userId attempted to change an active search")
             return response("ALREADY_SEARCHING", "Une recherche est déjà en cours")
         }
+
+        GameManager.abandonActivePveGames(userId)
+
         if (GameManager.hasActiveGame(userId)) {
             return response("ACTIVE_GAME", "Une partie est déjà en cours")
         }
@@ -580,6 +583,8 @@ object MatchmakingManager {
         check(!waitingPlayers.containsKey(userId)) {
             "ALREADY_SEARCHING"
         }
+
+        GameManager.abandonActivePveGames(userId)
 
         check(!GameManager.hasActiveGame(userId)) {
             "ACTIVE_GAME"
