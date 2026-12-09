@@ -259,6 +259,7 @@ object GameManager {
     // =========================================================
 
     fun createTrainingGame(
+        playerUserId: Int,
         playerName: String,
         ownedCardIds: List<String>
     ): GameState {
@@ -285,11 +286,14 @@ object GameManager {
             playerReady = false,
             opponentReady = true,
 
+            playerUserId = playerUserId,
             playerName = playerName,
             opponentName = "Entraînement IA",
 
             playerHp = 20,
             opponentHp = 20,
+            playerStartingHp = 20,
+            opponentStartingHp = 20,
             playerGold = 1,
             opponentGold = 1,
 
@@ -342,6 +346,7 @@ object GameManager {
     }
 
     fun createTrainingGameWithForcedShopCard(
+        playerUserId: Int,
         playerName: String,
         ownedCardIds: List<String>,
         forcedCardId: String
@@ -361,6 +366,7 @@ object GameManager {
         val game = GameState(
             gameId = UUID.randomUUID().toString(),
             mode = "TRAINING",
+            isCardTrial = true,
 
             turnNumber = 0,
             phase = TurnPhase.PRE_START,
@@ -370,11 +376,14 @@ object GameManager {
             playerReady = false,
             opponentReady = true,
 
+            playerUserId = playerUserId,
             playerName = playerName,
             opponentName = "Entraînement IA",
 
             playerHp = 20,
             opponentHp = 20,
+            playerStartingHp = 20,
+            opponentStartingHp = 20,
             playerGold = 1,
             opponentGold = 1,
 
@@ -468,6 +477,8 @@ object GameManager {
 
             playerHp = 20,
             opponentHp = 20,
+            playerStartingHp = 20,
+            opponentStartingHp = 20,
             playerGold = 1,
             opponentGold = 1,
 
@@ -554,6 +565,18 @@ object GameManager {
             opponentOwnedCopies
         )
 
+        val playerRankedSnapshot = if (ranked) {
+            UserService.getRankedPlayerSnapshot(playerUserId)
+        } else {
+            null
+        }
+
+        val opponentRankedSnapshot = if (ranked) {
+            UserService.getRankedPlayerSnapshot(opponentUserId)
+        } else {
+            null
+        }
+
         val now = System.currentTimeMillis()
 
         val game = GameState(
@@ -572,8 +595,15 @@ object GameManager {
             playerUserId = playerUserId,
             opponentUserId = opponentUserId,
 
+            playerStartingElo = playerRankedSnapshot?.elo,
+            opponentStartingElo = opponentRankedSnapshot?.elo,
+            playerStartingRank = playerRankedSnapshot?.rank,
+            opponentStartingRank = opponentRankedSnapshot?.rank,
+
             playerHp = 20,
             opponentHp = 20,
+            playerStartingHp = 20,
+            opponentStartingHp = 20,
             playerGold = 1,
             opponentGold = 1,
 
@@ -691,6 +721,8 @@ object GameManager {
 
             playerHp = 20,
             opponentHp = 20,
+            playerStartingHp = 20,
+            opponentStartingHp = 20,
             playerGold = 1,
             opponentGold = 1,
 
@@ -847,6 +879,8 @@ object GameManager {
 
             playerHp = config.playerHp,
             opponentHp = config.opponentHp,
+            playerStartingHp = config.playerHp,
+            opponentStartingHp = config.opponentHp,
             playerGold = config.playerGold,
             opponentGold = config.opponentGold,
 
@@ -2524,6 +2558,13 @@ object GameManager {
         val finishedGame = game.copy(
             isFinished = true,
             result = result,
+            endReason = GameEndReason.DISCONNECTION,
+            finishedAtMillis = now,
+            loserHpBeforeForcedDefeat = if (isCheckingPlayer) {
+                game.opponentHp
+            } else {
+                game.playerHp
+            },
             phase = TurnPhase.POST_COMBAT,
             pendingChoice = null,
             activeScryState = null,
@@ -4758,6 +4799,8 @@ object GameManager {
                             val finishedGame = workingGame.copy(
                                 isFinished = true,
                                 result = outcome.result,
+                                endReason = GameEndReason.NATURAL,
+                                finishedAtMillis = System.currentTimeMillis(),
                                 phase = TurnPhase.POST_COMBAT
                             )
 
@@ -5240,6 +5283,18 @@ object GameManager {
 
         val game = games[gameId] ?: return@withGameLock null
 
+        if (
+            forfeitingUserId != game.playerUserId &&
+            forfeitingUserId != game.opponentUserId
+        ) {
+            System.err.println(
+                "[WARNING][SECURITY][UNAUTHORIZED_FORFEIT] " +
+                        "userId=$forfeitingUserId gameId=$gameId"
+            )
+
+            return@withGameLock null
+        }
+
         if (game.isFinished) {
             return@withGameLock game
         }
@@ -5247,12 +5302,19 @@ object GameManager {
         val result = when (forfeitingUserId) {
             game.playerUserId -> "LOSS"
             game.opponentUserId -> "WIN"
-            else -> "LOSS"
+            else -> return@withGameLock null
         }
 
         val finishedGame = game.copy(
             isFinished = true,
             result = result,
+            endReason = GameEndReason.FORFEIT,
+            finishedAtMillis = System.currentTimeMillis(),
+            loserHpBeforeForcedDefeat = if (result == "LOSS") {
+                game.playerHp
+            } else {
+                game.opponentHp
+            },
             phase = TurnPhase.POST_COMBAT,
             pendingChoice = null,
             activeScryState = null,

@@ -10,8 +10,31 @@ object GameResultRules {
     // depuis la fin de la partie.
     const val MAX_PROCESSING_AGE_SECONDS = 3_600L
 
-    // Fréquence du nettoyage des résultats traités.
-    const val CLEANUP_INTERVAL_SECONDS = 60L
+
+    // Nettoyage adaptatif des résultats expirés.
+    const val CLEANUP_BATCH_SIZE = 5_000
+
+    const val CLEANUP_ACCELERATION_THRESHOLD = 1_000
+
+    const val CLEANUP_NORMAL_INTERVAL_SECONDS = 900L
+    const val CLEANUP_ACCELERATED_INTERVAL_SECONDS = 300L
+    const val CLEANUP_HIGH_LOAD_INTERVAL_SECONDS = 120L
+
+    fun getNextCleanupDelaySeconds(
+        deletedRows: Int
+    ): Long {
+        return when {
+            deletedRows >= CLEANUP_BATCH_SIZE ->
+                CLEANUP_HIGH_LOAD_INTERVAL_SECONDS
+
+            deletedRows > CLEANUP_ACCELERATION_THRESHOLD ->
+                CLEANUP_ACCELERATED_INTERVAL_SECONDS
+
+            else ->
+                CLEANUP_NORMAL_INTERVAL_SECONDS
+        }
+    }
+
 
     // Délais successifs après chaque échec.
     // 4 nouvelles tentatives + 1 tentative initiale.

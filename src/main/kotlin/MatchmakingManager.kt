@@ -571,6 +571,24 @@ object MatchmakingManager {
     }
 
     @Synchronized
+    fun <T> createGameIfAllowed(
+        userId: Int,
+        createAction: () -> T
+    ): T {
+        clearExpiredSearches()
+
+        check(!waitingPlayers.containsKey(userId)) {
+            "ALREADY_SEARCHING"
+        }
+
+        check(!GameManager.hasActiveGame(userId)) {
+            "ACTIVE_GAME"
+        }
+
+        return createAction()
+    }
+
+    @Synchronized
     fun savePaquetIfAllowed(
         userId: Int,
         slotNumber: Int,

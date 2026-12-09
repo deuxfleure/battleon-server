@@ -525,10 +525,27 @@ fun Application.configureRouting() {
 
                 val ownedCardIds = UserService.getOwnedCardIds(userId)
 
-                val gameState = GameManager.createTrainingGame(
-                    playerName = me.displayName,
-                    ownedCardIds = ownedCardIds
-                )
+                val gameState = try {
+                    MatchmakingManager.createGameIfAllowed(userId) {
+                        GameManager.createTrainingGame(
+                            playerUserId = userId,
+                            playerName = me.displayName,
+                            ownedCardIds = ownedCardIds
+                        )
+                    }
+                } catch (e: IllegalStateException) {
+                    if (e.message !in listOf(
+                            "ALREADY_SEARCHING",
+                            "ACTIVE_GAME"
+                        )
+                    ) throw e
+
+                    call.respond(
+                        HttpStatusCode.Conflict,
+                        mapOf("error" to e.message.orEmpty())
+                    )
+                    return@post
+                }
 
                 call.respond(gameState.withServerNow())
             }
@@ -552,11 +569,28 @@ fun Application.configureRouting() {
 
                 val ownedCardIds = UserService.getOwnedCardIds(userId)
 
-                val gameState = GameManager.createTrainingGameWithForcedShopCard(
-                    playerName = me.displayName,
-                    ownedCardIds = ownedCardIds,
-                    forcedCardId = request.cardId
-                )
+                val gameState = try {
+                    MatchmakingManager.createGameIfAllowed(userId) {
+                        GameManager.createTrainingGameWithForcedShopCard(
+                            playerUserId = userId,
+                            playerName = me.displayName,
+                            ownedCardIds = ownedCardIds,
+                            forcedCardId = request.cardId
+                        )
+                    }
+                } catch (e: IllegalStateException) {
+                    if (e.message !in listOf(
+                            "ALREADY_SEARCHING",
+                            "ACTIVE_GAME"
+                        )
+                    ) throw e
+
+                    call.respond(
+                        HttpStatusCode.Conflict,
+                        mapOf("error" to e.message.orEmpty())
+                    )
+                    return@post
+                }
 
                 call.respond(gameState.withServerNow())
             }
@@ -598,15 +632,31 @@ fun Application.configureRouting() {
 
                 val ownedCardIds = UserService.getOwnedCardIds(userId)
 
-                val gameState = GameManager.createSoloMissionGame(
-                    playerUserId = userId,
-                    playerName = me.displayName,
-                    missionId = request.missionId,
-                    difficulty = difficulty,
-                    selectedRuneIds = serverSelectedRuneIds,
-                    selectedCardIds = request.selectedCardIds,
-                    ownedCardIds = ownedCardIds
-                )
+                val gameState = try {
+                    MatchmakingManager.createGameIfAllowed(userId) {
+                        GameManager.createSoloMissionGame(
+                            playerUserId = userId,
+                            playerName = me.displayName,
+                            missionId = request.missionId,
+                            difficulty = difficulty,
+                            selectedRuneIds = serverSelectedRuneIds,
+                            selectedCardIds = request.selectedCardIds,
+                            ownedCardIds = ownedCardIds
+                        )
+                    }
+                } catch (e: IllegalStateException) {
+                    if (e.message !in listOf(
+                            "ALREADY_SEARCHING",
+                            "ACTIVE_GAME"
+                        )
+                    ) throw e
+
+                    call.respond(
+                        HttpStatusCode.Conflict,
+                        mapOf("error" to e.message.orEmpty())
+                    )
+                    return@post
+                }
 
 
                 if (gameState == null) {

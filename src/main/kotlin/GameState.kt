@@ -151,6 +151,13 @@ enum class PhaseExecutionStatus {
     RESOLVED
 }
 
+@Serializable
+enum class GameEndReason {
+    NATURAL,
+    FORFEIT,
+    DISCONNECTION
+}
+
 
 @Serializable
 data class GameState(
@@ -160,6 +167,7 @@ data class GameState(
     // =========================================================
     val gameId: String,
     val mode: String,
+    val isCardTrial: Boolean = false,
     val soloMissionId: String? = null,
     val soloDifficulty: String? = null,
     val soloAiType: String? = null,
@@ -214,6 +222,18 @@ data class GameState(
     val isFinished: Boolean = false,
     val result: String? = null,
     val resultRecorded: Boolean = false,
+
+    val endReason: GameEndReason? = null,
+    val loserHpBeforeForcedDefeat: Int? = null,
+    val finishedAtMillis: Long? = null,
+
+    val playerStartingHp: Int = 20,
+    val opponentStartingHp: Int = 20,
+
+    val playerStartingElo: Int? = null,
+    val opponentStartingElo: Int? = null,
+    val playerStartingRank: Int? = null,
+    val opponentStartingRank: Int? = null,
 
     val soloRewardGranted: Boolean = false,
 

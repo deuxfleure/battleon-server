@@ -14,11 +14,16 @@ object PlayerProgressionRules {
     const val SOLO_FIRST_WIN_XP = 50L
     const val SOLO_REPEAT_WIN_XP = 15L
 
-    // Un abandon ne rapporte de l'XP
-    // que si les PV sont strictement inférieurs à ce seuil.
-    const val SURRENDER_XP_HP_THRESHOLD = 10
-
     private const val LEVEL_100_XP = 252_450L
+
+    fun isForcedDefeatXpEligible(
+        remainingHp: Int,
+        startingHp: Int
+    ): Boolean {
+        require(startingHp > 0)
+
+        return remainingHp.toLong() * 2 < startingHp
+    }
 
     /**
      * XP totale nécessaire pour atteindre un niveau.

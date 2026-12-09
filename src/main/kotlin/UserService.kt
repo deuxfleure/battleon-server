@@ -7,6 +7,10 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import org.mindrot.jbcrypt.BCrypt
 import org.jetbrains.exposed.sql.update
 
+data class RankedPlayerSnapshot(
+    val elo: Int,
+    val rank: Int
+)
 object UserService {
 
     fun createUser(user: User) {
@@ -454,6 +458,24 @@ object UserService {
                 .singleOrNull()
                 ?.get(UserProfile.elo)
                 ?: error("PROFILE_NOT_FOUND")
+        }
+    }
+
+    fun getRankedPlayerSnapshot(userId: Int): RankedPlayerSnapshot {
+        return transaction {
+            val profile = UserProfile.selectAll()
+                .where { UserProfile.userAuthId eq userId }
+                .singleOrNull()
+                ?: error("PROFILE_NOT_FOUND")
+
+            val level = PlayerProgressionRules.getLevel(
+                profile[UserProfile.xp]
+            )
+
+            RankedPlayerSnapshot(
+                elo = profile[UserProfile.elo],
+                rank = PlayerProgressionRules.getRank(level)
+            )
         }
     }
 
