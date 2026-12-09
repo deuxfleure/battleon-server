@@ -1,6 +1,7 @@
 package com.battleon
 
 import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.statements.StatementType
 
 object GameResultCleanupService {
 
@@ -30,7 +31,8 @@ object GameResultCleanupService {
                 RETURNING game_id
             )
             SELECT COUNT(*) FROM deleted_results
-            """.trimIndent()
+            """.trimIndent(),
+            explicitStatementType = StatementType.SELECT
         ) { resultSet ->
             check(resultSet.next()) {
                 "MISSING_CLEANUP_RESULT"
