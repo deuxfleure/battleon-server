@@ -1,7 +1,6 @@
 package com.battleon
 
 import kotlinx.serialization.Serializable
-import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
 data class MatchmakingStatusResponse(
@@ -42,14 +41,9 @@ private data class WaitingPlayer(
 
 object MatchmakingManager {
 
-    private val waitingPlayersByMode =
-        ConcurrentHashMap<MatchmakingMode, ConcurrentHashMap<Int, WaitingPlayer>>()
+    private val waitingPlayers = mutableMapOf<Int, WaitingPlayer>()
 
-    private val matchedGames = ConcurrentHashMap<Int, String>()
-
-    private fun getQueue(mode: MatchmakingMode): ConcurrentHashMap<Int, WaitingPlayer> {
-        return waitingPlayersByMode.getOrPut(mode) { ConcurrentHashMap() }
-    }
+    private val matchedGames = mutableMapOf<Int, String>()
 
     private fun getActiveMatchedGameIdOrClear(userId: Int): String? {
         val gameId = matchedGames[userId] ?: return null
@@ -64,14 +58,13 @@ object MatchmakingManager {
         return gameId
     }
 
+    @Synchronized
     fun joinQueue(
         userId: Int,
         displayName: String,
         ownedCardIds: List<String>,
         mode: MatchmakingMode
     ): MatchmakingStatusResponse {
-        val waitingPlayers = getQueue(mode)
-
 
         getActiveMatchedGameIdOrClear(userId)?.let { gameId ->
             return MatchmakingStatusResponse(
@@ -80,8 +73,26 @@ object MatchmakingManager {
                 message = "Adversaire trouvé"
             )
         }
-        matchedGames.remove(userId)
-        waitingPlayers.remove(userId)
+        val existingSearch = waitingPlayers[userId]
+
+        if (existingSearch != null) {
+
+            if (existingSearch.mode == mode) {
+                return getStatus(userId, mode)
+            }
+
+            System.err.println(
+                "[WARNING][MATCHMAKING] " +
+                        "User $userId attempted to join $mode " +
+                        "while already searching in ${existingSearch.mode}"
+            )
+
+            return MatchmakingStatusResponse(
+                status = "ALREADY_SEARCHING",
+                gameId = null,
+                message = "Une recherche est déjà en cours dans un autre mode"
+            )
+        }
 
         val newPlayer = WaitingPlayer(
             userId = userId,
@@ -138,11 +149,11 @@ object MatchmakingManager {
         )
     }
 
+    @Synchronized
     fun getStatus(
         userId: Int,
         mode: MatchmakingMode
     ): MatchmakingStatusResponse {
-        val waitingPlayers = getQueue(mode)
 
         getActiveMatchedGameIdOrClear(userId)?.let { gameId ->
             return MatchmakingStatusResponse(
@@ -154,7 +165,7 @@ object MatchmakingManager {
 
         val waitingPlayer = waitingPlayers[userId]
 
-        if (waitingPlayer == null) {
+        if (waitingPlayer == null || waitingPlayer.mode != mode) {
             return MatchmakingStatusResponse(
                 status = "NOT_SEARCHING",
                 gameId = null,
@@ -209,12 +220,26 @@ object MatchmakingManager {
         )
     }
 
+
+    @Synchronized
     fun cancelSearch(
         userId: Int,
         mode: MatchmakingMode
     ): MatchmakingStatusResponse {
-        val waitingPlayers = getQueue(mode)
-        waitingPlayers.remove(userId)
+
+        getActiveMatchedGameIdOrClear(userId)?.let { gameId ->
+            return MatchmakingStatusResponse(
+                status = "MATCH_FOUND",
+                gameId = gameId,
+                message = "Adversaire trouvé"
+            )
+        }
+
+        val waitingPlayer = waitingPlayers[userId]
+
+        if (waitingPlayer?.mode == mode) {
+            waitingPlayers.remove(userId)
+        }
 
         return MatchmakingStatusResponse(
             status = "CANCELLED",
@@ -225,7 +250,7 @@ object MatchmakingManager {
 
     private fun findCompatibleOpponent(
         player: WaitingPlayer,
-        waitingPlayers: ConcurrentHashMap<Int, WaitingPlayer>
+        waitingPlayers: Map<Int, WaitingPlayer>
     ): WaitingPlayer? {
         return waitingPlayers.values
             .filter { opponent -> opponent.userId != player.userId }
@@ -249,25 +274,34 @@ object MatchmakingManager {
     }
 
     private fun getTolerance(joinedAtMillis: Long): Int {
-        val elapsedSeconds = ((System.currentTimeMillis() - joinedAtMillis) / 1000).toInt()
 
-        return when {
-            elapsedSeconds < 30 -> 10
-            elapsedSeconds < 60 -> 25
-            elapsedSeconds < 90 -> 50
-            elapsedSeconds < 120 -> 75
-            else -> Int.MAX_VALUE
-        }
+        val elapsedSeconds = (
+                (System.currentTimeMillis() - joinedAtMillis) / 1000L
+                ).coerceAtLeast(0L)
+
+        return MatchmakingRules.getCollectionTolerance(
+            elapsedSeconds
+        )
     }
 
+    @Synchronized
     fun clearMatchedGame(userId: Int) {
         matchedGames.remove(userId)
     }
 
+    @Synchronized
     fun clearMatchedGameForGame(game: GameState) {
-        waitingPlayersByMode.values.forEach { queue ->
-            game.playerUserId?.let { queue.remove(it) }
-            game.opponentUserId?.let { queue.remove(it) }
+
+        game.playerUserId?.let { userId ->
+            if (matchedGames[userId] == game.gameId) {
+                matchedGames.remove(userId)
+            }
+        }
+
+        game.opponentUserId?.let { userId ->
+            if (matchedGames[userId] == game.gameId) {
+                matchedGames.remove(userId)
+            }
         }
     }
 }

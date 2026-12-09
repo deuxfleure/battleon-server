@@ -520,8 +520,8 @@ object GameManager {
     }
 
     // =========================================================
-// CREATION D'UNE PARTIE DECKBUILDING / CLASSEE
-// =========================================================
+    // CREATION D'UNE PARTIE DECKBUILDING / CLASSEE
+    // =========================================================
 
     fun createDeckbuildingGame(
         playerUserId: Int,
@@ -532,7 +532,9 @@ object GameManager {
         opponentUserId: Int,
         opponentName: String,
         opponentPaquetCards: List<Card>,
-        opponentOwnedCopies: Map<CardId, Int>
+        opponentOwnedCopies: Map<CardId, Int>,
+
+        ranked: Boolean
 
     ): GameState {
 
@@ -556,7 +558,7 @@ object GameManager {
 
         val game = GameState(
             gameId = UUID.randomUUID().toString(),
-            mode = "DUEL",
+            mode = if (ranked) "RANKED" else "DUEL",
 
             turnNumber = 0,
             phase = TurnPhase.PRE_START,
@@ -926,6 +928,15 @@ object GameManager {
     // 4. ACCÈS AUX PARTIES
     // =========================================================
 
+    fun hasActiveGame(userId: Int): Boolean {
+        return games.values.any { game ->
+            !game.isFinished &&
+                    (
+                            game.playerUserId == userId ||
+                                    game.opponentUserId == userId
+                            )
+        }
+    }
     fun getGame(gameId: String): GameState? {
         val game = games[gameId] ?: return null
         return withAmbushAvailability(game)
