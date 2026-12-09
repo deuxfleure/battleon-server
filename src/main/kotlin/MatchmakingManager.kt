@@ -38,6 +38,7 @@ private data class WaitingPlayer(
     val ownedCardIds: List<String>,
     val elo: Int,
     val joinedAtMillis: Long,
+    val lastActivityAtMillis: Long = joinedAtMillis,
     val mode: MatchmakingMode,
     val slotNumber: Int?
 )
@@ -50,6 +51,16 @@ object MatchmakingManager {
     private fun response(status: String, message: String, gameId: String? = null) =
         MatchmakingStatusResponse(status = status, gameId = gameId, message = message)
 
+    private fun clearExpiredSearches() {
+        val now = System.currentTimeMillis()
+
+        val timeoutMillis =
+            MatchmakingRules.SEARCH_INACTIVITY_TIMEOUT_SECONDS * 1000L
+
+        waitingPlayers.entries.removeAll { entry ->
+            now - entry.value.lastActivityAtMillis >= timeoutMillis
+        }
+    }
     private fun activeMatch(userId: Int): MatchmakingStatusResponse? {
         val gameId = matchedGames[userId] ?: return null
         val game = GameManager.getGame(gameId)
@@ -83,6 +94,7 @@ object MatchmakingManager {
         mode: MatchmakingMode,
         slotNumber: Int? = null
     ): MatchmakingStatusResponse {
+        clearExpiredSearches()
         activeMatch(userId)?.let { return it }
         val existing = waitingPlayers[userId]
         if (existing != null) {
@@ -117,6 +129,7 @@ object MatchmakingManager {
 
     @Synchronized
     fun getStatus(userId: Int, mode: MatchmakingMode): MatchmakingStatusResponse {
+        clearExpiredSearches()
         activeMatch(userId)?.let { return it }
         rejectedSearches[userId]?.let { (rejectedMode, result) ->
             if (rejectedMode == mode) return result
@@ -125,11 +138,19 @@ object MatchmakingManager {
         if (player == null || player.mode != mode) {
             return response("NOT_SEARCHING", "Aucune recherche en cours")
         }
-        return tryMatch(player)
+
+        val updatedPlayer = player.copy(
+            lastActivityAtMillis = System.currentTimeMillis()
+        )
+
+        waitingPlayers[userId] = updatedPlayer
+
+        return tryMatch(updatedPlayer)
     }
 
     @Synchronized
     fun cancelSearch(userId: Int, mode: MatchmakingMode): MatchmakingStatusResponse {
+        clearExpiredSearches()
         activeMatch(userId)?.let { return it }
         if (waitingPlayers[userId]?.mode == mode) waitingPlayers.remove(userId)
         if (rejectedSearches[userId]?.first == mode) rejectedSearches.remove(userId)
@@ -234,6 +255,7 @@ object MatchmakingManager {
         slotNumber: Int,
         saveAction: () -> SavePaquetResponse
     ): SavePaquetResponse {
+        clearExpiredSearches()
 
         val isSearching = waitingPlayers.containsKey(userId)
         val isPlaying = GameManager.hasActiveGame(userId)

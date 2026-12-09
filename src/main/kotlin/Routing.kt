@@ -476,7 +476,8 @@ fun Application.configureRouting() {
                     userId = userId,
                     displayName = me.displayName,
                     ownedCardIds = ownedCardIds,
-                    mode = mode
+                    mode = mode,
+                    slotNumber = request.slotNumber
                 )
 
                 call.respond(response)

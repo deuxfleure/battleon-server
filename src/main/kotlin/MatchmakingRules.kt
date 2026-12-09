@@ -3,6 +3,7 @@ package com.battleon
 object MatchmakingRules {
 
     const val ALTERNATIVE_OFFER_INTERVAL_SECONDS = 600L
+    const val SEARCH_INACTIVITY_TIMEOUT_SECONDS = 30L
 
     /**
      * Tolérance de différence de collection.
