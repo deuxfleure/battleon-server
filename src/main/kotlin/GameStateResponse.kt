@@ -10,7 +10,8 @@ import kotlinx.serialization.Serializable
 data class GameRewardsResponse(
     val xp: PlayerProgressionService.XpGrantResult? = null,
     val elo: EloRules.EloChange? = null,
-    val soloReward: SoloGameRewardsResponse? = null
+    val soloReward: SoloGameRewardsResponse? = null,
+    val opponentElo: EloRules.EloChange? = null
 )
 
 @Serializable

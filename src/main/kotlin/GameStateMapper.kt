@@ -343,6 +343,12 @@ object GameStateMapper {
             game.opponentEloChange
         }
 
+        val opponentElo = if (isPlayer) {
+            game.opponentEloChange
+        } else {
+            game.playerEloChange
+        }
+
         val soloReward = if (
             isPlayer &&
             game.mode == "SOLO" &&
@@ -362,14 +368,20 @@ object GameStateMapper {
             null
         }
 
-        if (xp == null && elo == null && soloReward == null) {
+        if (
+            xp == null &&
+            elo == null &&
+            opponentElo == null &&
+            soloReward == null
+        ) {
             return null
         }
 
         return GameRewardsResponse(
             xp = xp,
             elo = elo,
-            soloReward = soloReward
+            soloReward = soloReward,
+            opponentElo = opponentElo
         )
     }
 }
