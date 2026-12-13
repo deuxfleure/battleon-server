@@ -1151,33 +1151,6 @@ fun Application.configureRouting() {
 
                 val isPlayer = existingGame.playerUserId == userId
 
-                if (
-                    existingGame.isFinished ||
-                    existingGame.phase != TurnPhase.SHOP_RESOLUTION ||
-                    existingGame.pendingChoice != null ||
-                    existingGame.shopRoundState != ShopRoundState.IDLE
-                ) {
-                    call.respond(
-                        HttpStatusCode.BadRequest,
-                        mapOf("error" to "SHOP_PURCHASE_NOT_ALLOWED")
-                    )
-                    return@post
-                }
-
-                val hasPassedShop = if (isPlayer) {
-                    existingGame.playerPassedShop
-                } else {
-                    existingGame.opponentPassedShop
-                }
-
-                if (hasPassedShop) {
-                    call.respond(
-                        HttpStatusCode.BadRequest,
-                        mapOf("error" to "SHOP_ALREADY_PASSED")
-                    )
-                    return@post
-                }
-
                 val rawSlotIndex =
                     call.request.queryParameters["slotIndex"]
 
@@ -1191,58 +1164,30 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                if (existingGame.tavernType == TavernType.INDIVIDUAL) {
-                    val tavern = if (isPlayer) {
-                        existingGame.playerTavern
-                    } else {
-                        existingGame.opponentTavern
-                    }
-
-                    if (
-                        tavern == null ||
-                        slotIndex == null ||
-                        slotIndex !in tavern.slots.indices
-                    ) {
-                        call.respond(
-                            HttpStatusCode.BadRequest,
-                            mapOf("error" to "INVALID_SLOT_INDEX")
-                        )
-                        return@post
-                    }
-                }
-
-                val requestedGame = GameManager.requestShopPurchase(
-                    gameId = gameId,
-                    cardId = cardId,
-                    isPlayer = isPlayer,
-                    slotIndex = slotIndex
-                )
-                if (requestedGame == null) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Game not found")
+                val updatedGame = try {
+                    GameManager.requestShopPurchase(
+                        gameId = gameId,
+                        cardId = cardId,
+                        isPlayer = isPlayer,
+                        slotIndex = slotIndex
                     )
-                    return@post
-                }
-                val shopStatus = if (isPlayer) {
-                    requestedGame.playerShopStatus
-                } else {
-                    requestedGame.opponentShopStatus
-                }
+                } catch (e: IllegalStateException) {
+                    if (e.message !in listOf(
+                            "SHOP_PURCHASE_NOT_ALLOWED",
+                            "SHOP_ALREADY_PASSED",
+                            "INVALID_SLOT_INDEX",
+                            "SHOP_CARD_NOT_AVAILABLE",
+                            "SHOP_LIMIT_REACHED",
+                            "SHOP_NOT_ENOUGH_GOLD"
+                        )
+                    ) throw e
 
-                if (shopStatus == ShopPurchaseStatus.INVALID_LIMIT_REACHED) {
                     call.respond(
                         HttpStatusCode.BadRequest,
-                        mapOf("error" to "Vous avez déjà atteint la limite d'achat de cette carte.")
+                        mapOf("error" to e.message.orEmpty())
                     )
                     return@post
                 }
-
-
-                val updatedGame = GameManager.advanceUntilDecision(
-                    gameId = gameId,
-                    isPlayer = isPlayer
-                )
 
                 if (updatedGame == null) {
                     call.respond(
@@ -1252,7 +1197,9 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(GameStateMapper.toResponse(updatedGame, userId))
+                call.respond(
+                    GameStateMapper.toResponse(updatedGame, userId)
+                )
             }
 
             post("/duel/{gameId}/shop/pass") {
@@ -1275,36 +1222,20 @@ fun Application.configureRouting() {
 
                 val isPlayer = existingGame.playerUserId == userId
 
-                if (
-                    existingGame.isFinished ||
-                    existingGame.phase != TurnPhase.SHOP_RESOLUTION ||
-                    existingGame.pendingChoice != null ||
-                    existingGame.shopRoundState != ShopRoundState.IDLE
-                ) {
+                val updatedGame = try {
+                    GameManager.passShop(
+                        gameId = gameId,
+                        isPlayer = isPlayer
+                    )
+                } catch (e: IllegalStateException) {
+                    if (e.message != "SHOP_PASS_NOT_ALLOWED") throw e
+
                     call.respond(
                         HttpStatusCode.BadRequest,
-                        mapOf("error" to "SHOP_PASS_NOT_ALLOWED")
+                        mapOf("error" to e.message.orEmpty())
                     )
                     return@post
                 }
-
-                val passedGame = GameManager.passShop(
-                    gameId = gameId,
-                    isPlayer = isPlayer
-                )
-
-                if (passedGame == null) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Game not found")
-                    )
-                    return@post
-                }
-
-                val updatedGame = GameManager.advanceUntilDecision(
-                    gameId = gameId,
-                    isPlayer = isPlayer
-                )
 
                 if (updatedGame == null) {
                     call.respond(
@@ -1314,7 +1245,9 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(GameStateMapper.toResponse(updatedGame, userId))
+                call.respond(
+                    GameStateMapper.toResponse(updatedGame, userId)
+                )
             }
 
             post("/duel/{gameId}/forfeit") {
