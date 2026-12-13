@@ -1151,6 +1151,33 @@ fun Application.configureRouting() {
 
                 val isPlayer = existingGame.playerUserId == userId
 
+                if (
+                    existingGame.isFinished ||
+                    existingGame.phase != TurnPhase.SHOP_RESOLUTION ||
+                    existingGame.pendingChoice != null ||
+                    existingGame.shopRoundState != ShopRoundState.IDLE
+                ) {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        mapOf("error" to "SHOP_PURCHASE_NOT_ALLOWED")
+                    )
+                    return@post
+                }
+
+                val hasPassedShop = if (isPlayer) {
+                    existingGame.playerPassedShop
+                } else {
+                    existingGame.opponentPassedShop
+                }
+
+                if (hasPassedShop) {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        mapOf("error" to "SHOP_ALREADY_PASSED")
+                    )
+                    return@post
+                }
+
                 val rawSlotIndex =
                     call.request.queryParameters["slotIndex"]
 
@@ -1247,6 +1274,19 @@ fun Application.configureRouting() {
                 ) ?: return@post
 
                 val isPlayer = existingGame.playerUserId == userId
+
+                if (
+                    existingGame.isFinished ||
+                    existingGame.phase != TurnPhase.SHOP_RESOLUTION ||
+                    existingGame.pendingChoice != null ||
+                    existingGame.shopRoundState != ShopRoundState.IDLE
+                ) {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        mapOf("error" to "SHOP_PASS_NOT_ALLOWED")
+                    )
+                    return@post
+                }
 
                 val passedGame = GameManager.passShop(
                     gameId = gameId,
