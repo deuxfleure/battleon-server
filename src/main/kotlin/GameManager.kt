@@ -2557,6 +2557,17 @@ object GameManager {
             )
         }
 
+        val expiredGame = applyShopDeadlineIfNeeded(game)
+
+        if (expiredGame != game) {
+            games[gameId] = expiredGame
+
+            return@withGameLock advanceUntilDecision(
+                gameId = gameId,
+                isPlayer = isCheckingPlayer
+            )
+        }
+
         val opponentLastSeen = if (isCheckingPlayer) {
             game.opponentLastSeenAtMillis
         } else {
@@ -3692,6 +3703,51 @@ object GameManager {
         )
     }
 
+    private fun applyShopDeadlineIfNeeded(game: GameState): GameState {
+
+        if (
+            !isPvpMode(game) ||
+            game.isFinished ||
+            game.phase != TurnPhase.SHOP_RESOLUTION ||
+            game.shopRoundState != ShopRoundState.IDLE ||
+            game.pendingChoice != null
+        ) {
+            return game
+        }
+
+        val deadline = game.phaseDeadlineAtMillis ?: return game
+
+        if (System.currentTimeMillis() < deadline) {
+            return game
+        }
+
+        val playerMustPass =
+            !game.playerPassedShop &&
+                    game.playerPendingShopPurchaseCardId == null
+
+        val opponentMustPass =
+            !game.opponentPassedShop &&
+                    game.opponentPendingShopPurchaseCardId == null
+
+        return game.copy(
+            playerPassedShop =
+                game.playerPassedShop || playerMustPass,
+
+            opponentPassedShop =
+                game.opponentPassedShop || opponentMustPass,
+
+            playerShopStatus =
+                if (playerMustPass) ShopPurchaseStatus.NONE
+                else game.playerShopStatus,
+
+            opponentShopStatus =
+                if (opponentMustPass) ShopPurchaseStatus.NONE
+                else game.opponentShopStatus,
+
+            phaseDeadlineAtMillis = null
+        )
+    }
+
     fun requestShopPurchase(
         gameId: String,
         cardId: String,
@@ -3700,6 +3756,19 @@ object GameManager {
     ): GameState? = withGameLock(gameId) {
 
         val game = games[gameId] ?: return@withGameLock null
+
+        val expiredGame = applyShopDeadlineIfNeeded(game)
+
+        if (expiredGame != game) {
+            games[gameId] = expiredGame
+
+            advanceUntilDecision(
+                gameId = gameId,
+                isPlayer = isPlayer
+            )
+
+            throw IllegalStateException("SHOP_PURCHASE_NOT_ALLOWED")
+        }
 
         if (
             game.isFinished ||
@@ -3718,6 +3787,16 @@ object GameManager {
 
         if (hasPassedShop) {
             throw IllegalStateException("SHOP_ALREADY_PASSED")
+        }
+
+        val hasPendingPurchase = if (isPlayer) {
+            game.playerPendingShopPurchaseCardId != null
+        } else {
+            game.opponentPendingShopPurchaseCardId != null
+        }
+
+        if (hasPendingPurchase) {
+            throw IllegalStateException("SHOP_PURCHASE_NOT_ALLOWED")
         }
 
         val purchaseSlotIndex =
@@ -3818,6 +3897,17 @@ object GameManager {
 
         val game = games[gameId] ?: return@withGameLock null
 
+        val expiredGame = applyShopDeadlineIfNeeded(game)
+
+        if (expiredGame != game) {
+            games[gameId] = expiredGame
+
+            return@withGameLock advanceUntilDecision(
+                gameId = gameId,
+                isPlayer = isPlayer
+            )
+        }
+
         if (
             game.isFinished ||
             game.phase != TurnPhase.SHOP_RESOLUTION ||
@@ -3835,6 +3925,16 @@ object GameManager {
 
         if (hasPassedShop) {
             return@withGameLock game
+        }
+
+        val hasPendingPurchase = if (isPlayer) {
+            game.playerPendingShopPurchaseCardId != null
+        } else {
+            game.opponentPendingShopPurchaseCardId != null
+        }
+
+        if (hasPendingPurchase) {
+            throw IllegalStateException("SHOP_PASS_NOT_ALLOWED")
         }
 
         val updatedGame = if (isPlayer) {
@@ -4898,7 +4998,7 @@ object GameManager {
             // -------------------------------------------------
             TurnPhase.SHOP_RESOLUTION -> {
 
-                var workingGame = game
+                var workingGame = applyShopDeadlineIfNeeded(game)
 
                 if (workingGame.shopRoundState != ShopRoundState.IDLE) {
 
@@ -4924,8 +5024,10 @@ object GameManager {
                     updatedGame = when {
 
                         haveBothPlayersPassedShop(workingGame) -> {
-                            workingGame.copy(
-                                phase = TurnPhase.END_TURN,
+                            enterPhase(
+                                game = workingGame,
+                                phase = TurnPhase.END_TURN
+                            ).copy(
                                 infoMessage = "Fin de la phase d'achat"
                             )
                         }
