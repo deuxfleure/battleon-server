@@ -225,6 +225,26 @@ object GameStateMapper {
 
             shopRoundState = state.shopRoundState,
 
+            shopRoundResultId = state.shopRoundResultId,
+
+            playerLastShopRoundStatus =
+                if (isPlayer ||
+                    state.playerLastShopRoundStatus == ShopPurchaseStatus.PURCHASE_COMPLETED
+                ) {
+                    state.playerLastShopRoundStatus
+                } else {
+                    ShopPurchaseStatus.NONE
+                },
+
+            opponentLastShopRoundStatus =
+                if (!isPlayer ||
+                    state.opponentLastShopRoundStatus == ShopPurchaseStatus.PURCHASE_COMPLETED
+                ) {
+                    state.opponentLastShopRoundStatus
+                } else {
+                    ShopPurchaseStatus.NONE
+                },
+
             playerPassedShop = state.playerPassedShop,
             opponentPassedShop = state.opponentPassedShop,
 

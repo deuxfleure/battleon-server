@@ -516,6 +516,11 @@ data class GameState(
 
     val shopRoundState: ShopRoundState = ShopRoundState.IDLE,
 
+    // Dernier résultat complet d'un cycle d'achat PvP.
+    val shopRoundResultId: Long = 0L,
+    val playerLastShopRoundStatus: ShopPurchaseStatus = ShopPurchaseStatus.NONE,
+    val opponentLastShopRoundStatus: ShopPurchaseStatus = ShopPurchaseStatus.NONE,
+
     val playerPassedShop: Boolean = false,
     val opponentPassedShop: Boolean = false,
 

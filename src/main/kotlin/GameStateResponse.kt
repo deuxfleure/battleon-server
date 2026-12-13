@@ -237,6 +237,10 @@ data class GameStateResponse(
 
     val shopRoundState: ShopRoundState,
 
+    val shopRoundResultId: Long = 0L,
+    val playerLastShopRoundStatus: ShopPurchaseStatus = ShopPurchaseStatus.NONE,
+    val opponentLastShopRoundStatus: ShopPurchaseStatus = ShopPurchaseStatus.NONE,
+
     val playerPassedShop: Boolean,
     val opponentPassedShop: Boolean,
 

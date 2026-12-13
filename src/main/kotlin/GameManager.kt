@@ -3621,9 +3621,35 @@ object GameManager {
             workingGame.shopRoundState == ShopRoundState.FINISHING &&
             workingGame.pendingChoice == null
         ) {
-            workingGame = workingGame.copy(
-                shopRoundState = ShopRoundState.IDLE
-            )
+            workingGame = if (isPvpMode(workingGame)) {
+
+                workingGame.copy(
+                    shopRoundState = ShopRoundState.IDLE,
+
+                    shopRoundResultId =
+                        workingGame.shopRoundResultId + 1L,
+
+                    playerLastShopRoundStatus =
+                        if (workingGame.playerPassedShop) {
+                            ShopPurchaseStatus.NONE
+                        } else {
+                            workingGame.playerShopStatus
+                        },
+
+                    opponentLastShopRoundStatus =
+                        if (workingGame.opponentPassedShop) {
+                            ShopPurchaseStatus.NONE
+                        } else {
+                            workingGame.opponentShopStatus
+                        }
+                )
+
+            } else {
+
+                workingGame.copy(
+                    shopRoundState = ShopRoundState.IDLE
+                )
+            }
         }
 
         return workingGame
