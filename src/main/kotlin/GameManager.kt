@@ -1043,10 +1043,6 @@ object GameManager {
     private const val AMBUSH_ACTION_TIMEOUT_MILLIS = 10_000L
     private const val AMBUSH_REACTIVATED_ACTION_TIMEOUT_MILLIS = 5_000L
 
-    private const val PVP_DECISION_TIMEOUT_MILLIS = 20_000L
-    private const val PVP_SHOP_TIMEOUT_MILLIS = 20_000L
-    private const val PVP_PRE_START_TIMEOUT_MILLIS = 90_000L
-
 
     private fun enterPhase(
         game: GameState,
@@ -3555,7 +3551,9 @@ object GameManager {
         val usesSharedTavern =
             game.tavernType == TavernType.SHARED
 
-        var workingGame = game
+        var workingGame = game.copy(
+            phaseDeadlineAtMillis = null
+        )
 
         if (workingGame.shopRoundState == ShopRoundState.IDLE) {
             workingGame = workingGame.copy(
@@ -3643,13 +3641,26 @@ object GameManager {
         workingGame = handleAiShopPurchaseFailure(workingGame)
 
         return if (haveBothPlayersPassedShop(workingGame)) {
-            workingGame.copy(
-                phase = TurnPhase.END_TURN,
+
+            enterPhase(
+                game = workingGame,
+                phase = TurnPhase.END_TURN
+            ).copy(
                 infoMessage = "Fin de la phase d'achat"
             )
+
         } else {
+
             workingGame.copy(
                 phase = TurnPhase.SHOP_RESOLUTION,
+
+                phaseDeadlineAtMillis =
+                    PhaseManager.initialPhaseDeadline(
+                        game = workingGame,
+                        phase = TurnPhase.SHOP_RESOLUTION,
+                        nowMillis = System.currentTimeMillis()
+                    ),
+
                 infoMessage = "Phase d'achat en cours"
             )
         }
@@ -3867,8 +3878,10 @@ object GameManager {
     private fun startShopResolution(game: GameState): GameState {
         val playerFirst = determineShopPriorityPlayerFirst(game)
 
-        return game.copy(
-            phase = TurnPhase.SHOP_RESOLUTION,
+        return enterPhase(
+            game = game,
+            phase = TurnPhase.SHOP_RESOLUTION
+        ).copy(
             shopPriorityPlayerFirst = playerFirst,
             currentShopBuyerIsPlayer = playerFirst,
             shopRoundState = ShopRoundState.IDLE,

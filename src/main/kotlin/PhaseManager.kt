@@ -35,6 +35,7 @@ object PhaseManager {
      */
     fun isPvpMode(game: GameState): Boolean {
         return game.mode == "DUEL" ||
+                game.mode == "DECKBUILDING" ||
                 game.mode == "SEASON" ||
                 game.mode == "RANKED"
     }
@@ -216,12 +217,16 @@ object PhaseManager {
                     PVP_PRE_START_MILLIS
                 )
 
-            // Résolution des achats PvP.
-            phase == TurnPhase.SHOP_RESOLUTION && isPvpMode(game) ->
-                deadlineFrom(
-                    nowMillis,
-                    PVP_SHOP_MILLIS
-                )
+            // Résolution des achats.
+            phase == TurnPhase.SHOP_RESOLUTION ->
+                if (isPvpMode(game)) {
+                    deadlineFrom(
+                        nowMillis,
+                        PVP_SHOP_MILLIS
+                    )
+                } else {
+                    null
+                }
 
             // Fenêtres tactiques.
             isTacticalWindow(phase) ->
