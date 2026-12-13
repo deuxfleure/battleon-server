@@ -121,6 +121,30 @@ object UserService {
                 }
 
             if (authRow != null && profileRow != null) {
+
+                val xp = profileRow[UserProfile.xp]
+                val level = PlayerProgressionRules.getLevel(xp)
+
+                val progressionLevels = (
+                        1..maxOf(
+                            PlayerProgressionRules.MAX_REWARDED_LEVEL,
+                            level + 1
+                        )
+                        ).map { progressionLevel ->
+                        ProgressionLevelResponse(
+                            level = progressionLevel,
+                            requiredXp = PlayerProgressionRules.getRequiredXp(
+                                progressionLevel
+                            ),
+                            rank = PlayerProgressionRules.getRank(
+                                progressionLevel
+                            ),
+                            reward = PlayerProgressionRules.getLevelReward(
+                                progressionLevel
+                            )
+                        )
+                    }
+
                 MeResponse(
                     id = authRow[UserAuth.id],
                     username = authRow[UserAuth.username],
@@ -143,6 +167,15 @@ object UserService {
                     permanentRarePity = pityByType[BoosterType.PERMANENT] ?: 0,
                     seasonalRarePity = pityByType[BoosterType.SEASONAL] ?: 0,
                     seasonalBoosterAvailable = SeasonConfig.isSeasonalBoosterAvailable(),
+                    xp = xp,
+                    discoveryXp = profileRow[UserProfile.discoveryXp],
+                    level = level,
+                    rank = PlayerProgressionRules.getRank(level),
+                    elo = profileRow[UserProfile.elo],
+                    cosmeticTokens = profileRow[UserProfile.cosmeticTokens],
+                    craftTokens = profileRow[UserProfile.craftTokens],
+                    freeBoosters = profileRow[UserProfile.freeBoosters],
+                    progressionLevels = progressionLevels,
                 )
             } else {
                 null

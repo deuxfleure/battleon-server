@@ -25,6 +25,23 @@ data class MeResponse(
     val seasonalRarePity: Int,
     val seasonalBoosterAvailable: Boolean,
     val language: String,
+    val xp: Long,
+    val discoveryXp: Long,
+    val level: Int,
+    val rank: Int,
+    val elo: Int,
+    val cosmeticTokens: Int,
+    val craftTokens: Int,
+    val freeBoosters: Int,
+    val progressionLevels: List<ProgressionLevelResponse>,
+)
+
+@Serializable
+data class ProgressionLevelResponse(
+    val level: Int,
+    val requiredXp: Long,
+    val rank: Int,
+    val reward: PlayerProgressionRules.LevelReward
 )
 
 @Serializable
