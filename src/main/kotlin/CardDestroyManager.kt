@@ -60,9 +60,11 @@ object CardDestroyManager {
     fun canBeDestroyed(card: Card): Boolean =
         card.id != CardId.GARDIENSACRE
 
-    /** SANGUINAIRE : protégé des destructions adverses, mais pas des siennes. */
+    /** INDESTRUCTIBLE : protection contre les destructions adverses uniquement. */
     fun canBeDestroyedByOpponent(card: Card): Boolean =
-        canBeDestroyed(card) && card.id != CardId.SANGUINAIRE
+        canBeDestroyed(card) &&
+                card.id != CardId.SANGUINAIRE &&
+                card.id != CardId.COLLECTOR_RECYCLE
 
     fun countOwnedCards(game: GameState, owner: Side): Int =
         if (owner == Side.PLAYER) {
