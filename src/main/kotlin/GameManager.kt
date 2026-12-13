@@ -3689,7 +3689,22 @@ object GameManager {
 
         val game = games[gameId] ?: return@withGameLock null
 
-        if (game.shopRoundState != ShopRoundState.IDLE) {
+        if (
+            game.isFinished ||
+            game.phase != TurnPhase.SHOP_RESOLUTION ||
+            game.pendingChoice != null ||
+            game.shopRoundState != ShopRoundState.IDLE
+        ) {
+            return@withGameLock game
+        }
+
+        val hasPassedShop = if (isPlayer) {
+            game.playerPassedShop
+        } else {
+            game.opponentPassedShop
+        }
+
+        if (hasPassedShop) {
             return@withGameLock game
         }
 
@@ -3777,13 +3792,7 @@ object GameManager {
                     slotIndex = purchaseSlotIndex
                 ),
 
-                infoMessage = if (
-                    game.phase == TurnPhase.SHOP_RESOLUTION
-                ) {
-                    "Demande d'achat mise à jour"
-                } else {
-                    "Achat en attente pour la prochaine phase d'achat"
-                }
+                infoMessage = "Demande d'achat mise à jour"
             )
         } else {
             game.copy(
@@ -3798,13 +3807,7 @@ object GameManager {
                     slotIndex = purchaseSlotIndex
                 ),
 
-                infoMessage = if (
-                    game.phase == TurnPhase.SHOP_RESOLUTION
-                ) {
-                    "Demande d'achat adverse mise à jour"
-                } else {
-                    "Achat adverse en attente pour la prochaine phase d'achat"
-                }
+                infoMessage = "Demande d'achat adverse mise à jour"
             )
         }
 
@@ -3819,7 +3822,12 @@ object GameManager {
 
         val game = games[gameId] ?: return@withGameLock null
 
-        if (game.shopRoundState != ShopRoundState.IDLE) {
+        if (
+            game.isFinished ||
+            game.phase != TurnPhase.SHOP_RESOLUTION ||
+            game.pendingChoice != null ||
+            game.shopRoundState != ShopRoundState.IDLE
+        ) {
             return@withGameLock game
         }
 
