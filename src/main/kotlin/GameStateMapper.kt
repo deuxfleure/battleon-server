@@ -285,7 +285,8 @@ object GameStateMapper {
         return IndividualTavernResponse(
             slots = tavern.slots,
             drawPileCount = tavern.drawPile.size,
-            discardPileCount = tavern.discardPile.size
+            discardPileCount = tavern.discardPile.size,
+            discardPile = tavern.discardPile
         )
     }
 

@@ -34,7 +34,8 @@ data class SoloGameRewardsResponse(
 data class IndividualTavernResponse(
     val slots: List<TavernSlot>,
     val drawPileCount: Int,
-    val discardPileCount: Int
+    val discardPileCount: Int,
+    val discardPile: List<Card>
 )
 
 // =========================================================
