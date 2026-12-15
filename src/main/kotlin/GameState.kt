@@ -564,6 +564,9 @@ data class GameState(
     val playerPostCombatEffectProgress: PostCombatEffectProgress? = null,
     val opponentPostCombatEffectProgress: PostCombatEffectProgress? = null,
 
+    val playerDiscardReplacementCardId: CardId? = null,
+    val opponentDiscardReplacementCardId: CardId? = null,
+
     // boolean d'esquive activée
     val combatCancelledByDodge: Boolean = false,
 

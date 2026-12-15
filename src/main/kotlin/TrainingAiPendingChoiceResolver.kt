@@ -43,6 +43,7 @@ object TrainingAiPendingChoiceResolver {
             //   défausser les cartes de force > 2
             // Sinon prendre la première carte restante
             // -------------------------------------------------
+            CardId.LYCANTHROPE.name,
             CardId.DEVINDESTENEBRES.name -> {
                 val opponentHp = if (scryState.resolver == ChoiceOwner.OPPONENT) {
                     game.playerHp
@@ -51,7 +52,14 @@ object TrainingAiPendingChoiceResolver {
                 }
 
                 if (opponentHp > 10) {
-                    val discardableIndex = cards.indexOfFirst { it.id != CardId.CURSED }
+                    val discardableIndex = cards.indexOfFirst {
+                        it.id !in setOf(
+                            CardId.CURSED,
+                            CardId.SQUELETTE_HANTE,
+                            CardId.SQUELETTE_FAIBLESSE,
+                            CardId.SQUELETTE_MALEDICTION
+                        )
+                    }
                     if (discardableIndex != -1) return discardableIndex
                 } else {
                     val discardableIndex = cards.indexOfFirst { it.power > 2 }
@@ -104,6 +112,7 @@ object TrainingAiPendingChoiceResolver {
             // -------------------------------------------------
             // DEVIN DES TÉNÈBRES
             // -------------------------------------------------
+            CardId.LYCANTHROPE.name,
             CardId.DEVINDESTENEBRES.name -> {
                 val opponentHp = if (scryState.resolver == ChoiceOwner.OPPONENT) {
                     game.playerHp
@@ -113,7 +122,12 @@ object TrainingAiPendingChoiceResolver {
 
                 when {
                     opponentHp > 10 &&
-                            selectedCard.id != CardId.CURSED &&
+                            selectedCard.id !in setOf(
+                        CardId.CURSED,
+                        CardId.SQUELETTE_HANTE,
+                        CardId.SQUELETTE_FAIBLESSE,
+                        CardId.SQUELETTE_MALEDICTION
+                    ) &&
                             scryState.canDiscardViewedCards -> "SCRY_DISCARD"
 
                     opponentHp <= 10 &&
@@ -146,6 +160,66 @@ object TrainingAiPendingChoiceResolver {
             CardId.DEVINDESTENEBRES.name -> {
                 val opponentHp = if (ownerIsPlayer) game.opponentHp else game.playerHp
                 if (opponentHp < 5) "SACRIFICE_YES" else "SACRIFICE_NO"
+            }
+
+            CardId.SEIGNEURVAMPIRE.name -> {
+                val aiHp = if (ownerIsPlayer) {
+                    game.playerHp
+                } else {
+                    game.opponentHp
+                }
+
+                val ownSide = if (ownerIsPlayer) {
+                    CardDestroyManager.Side.PLAYER
+                } else {
+                    CardDestroyManager.Side.OPPONENT
+                }
+
+                val enemySide = if (ownerIsPlayer) {
+                    CardDestroyManager.Side.OPPONENT
+                } else {
+                    CardDestroyManager.Side.PLAYER
+                }
+
+                val enemyDiscard = if (ownerIsPlayer) {
+                    game.opponentDiscard
+                } else {
+                    game.playerDiscard
+                }
+
+                val hasDisease = TokenManager.hasToken(
+                    game = game,
+                    target = pendingChoice.owner,
+                    tokenId = TokenManager.TokenIds.DISEASE
+                )
+
+                if (
+                    hasDisease ||
+                    aiHp >= 9 ||
+                    !CardDestroyManager.passesFiveCardRule(game, ownSide)
+                ) {
+                    return "SACRIFICE_NO"
+                }
+
+                val highestCost = CardDestroyManager.eligibleIndices(
+                    game = game,
+                    owner = enemySide,
+                    zone = CardDestroyManager.Zone.DISCARD,
+                    cause = CardDestroyManager.Cause.OPPONENT_EFFECT
+                ).maxOfOrNull { enemyDiscard[it].cost } ?: -1
+
+                val shouldSacrifice = when (aiHp) {
+                    in 1..3 -> true
+                    in 4..5 -> highestCost >= 4
+                    in 6..8 -> highestCost >= 6
+                    else -> false
+                }
+
+                if (shouldSacrifice) {
+                    "SACRIFICE_YES"
+                } else {
+                    "SACRIFICE_NO"
+                }
             }
 
             else -> "SACRIFICE_NO"
@@ -731,6 +805,96 @@ object TrainingAiPendingChoiceResolver {
                     "PASS"
                 }
             }
+
+            "VAMPIRE_DAMAGE_CHOICE" -> {
+                val ownerIsPlayer =
+                    pendingChoice.owner == ChoiceOwner.PLAYER
+
+                val aiHp = if (ownerIsPlayer) {
+                    game.playerHp
+                } else {
+                    game.opponentHp
+                }
+
+                val enemyHp = if (ownerIsPlayer) {
+                    game.opponentHp
+                } else {
+                    game.playerHp
+                }
+
+                val enemyDiscard = if (ownerIsPlayer) {
+                    game.opponentDiscard
+                } else {
+                    game.playerDiscard
+                }
+
+                val enemyAmbush = if (ownerIsPlayer) {
+                    game.opponentAmbush
+                } else {
+                    game.playerAmbush
+                }
+
+                val enemyHasAmbassadrice = enemyDiscard.any {
+                    it.id == CardId.AMBASSADRICE
+                }
+
+                val enemyHasPaladin = enemyAmbush.any {
+                    it.card.id == CardId.PALADIN &&
+                            it.entryType == TacticalEntryType.PREPARATION
+                }
+
+                val enemyPaladinProtectionActive = if (ownerIsPlayer) {
+                    game.opponentPaladinProtectionActive
+                } else {
+                    game.playerPaladinProtectionActive
+                }
+
+                val amount = when {
+                    enemyHasAmbassadrice -> 0
+                    enemyHasPaladin -> 0
+                    enemyPaladinProtectionActive -> 0
+                    aiHp <= enemyHp -> 0
+                    enemyHp == 1 -> 1
+                    else -> 2
+                }
+
+                val option = "HP:$amount"
+
+                if (option in pendingChoice.options) {
+                    option
+                } else {
+                    "HP:0"
+                }
+            }
+
+            "VAMPIRE_DESTROY_CHOICE" -> {
+                val enemyDiscard = if (
+                    pendingChoice.owner == ChoiceOwner.PLAYER
+                ) {
+                    game.opponentDiscard
+                } else {
+                    game.playerDiscard
+                }
+
+                val targets = pendingChoice.options.mapNotNull { option ->
+                    val index = option
+                        .removePrefix("DISCARD:")
+                        .toIntOrNull()
+                        ?: return@mapNotNull null
+
+                    val card = enemyDiscard.getOrNull(index)
+                        ?: return@mapNotNull null
+
+                    option to card
+                }
+
+                targets.maxWithOrNull(
+                    compareBy<Pair<String, Card>> { it.second.cost }
+                        .thenBy { it.second.power }
+                )?.first ?: pendingChoice.options.first()
+            }
+
+            "LYCANTHROPE_CHOICE" -> "TRANSFORM"
 
             "ENIGME_CHOICE" -> {
 

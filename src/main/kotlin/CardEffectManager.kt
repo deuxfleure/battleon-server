@@ -786,6 +786,29 @@ object CardEffectManager {
         return hasBaseFly(card)
     }
 
+    fun getBaseSharpBlade(card: Card): Int {
+        return when (card.id) {
+            CardId.LOUPGAROU -> 2
+            else -> 0
+        }
+    }
+
+    fun getSharpBlade(
+        game: GameState,
+        card: Card,
+        isPlayer: Boolean
+    ): Int {
+        val abilitiesBlocked = if (isPlayer) {
+            game.playerAbilitiesBlocked
+        } else {
+            game.opponentAbilitiesBlocked
+        }
+
+        if (abilitiesBlocked) return 0
+
+        return getBaseSharpBlade(card)
+    }
+
     fun hasBrute(
         card: Card,
         nextCardHasBrute: Boolean
@@ -808,7 +831,8 @@ object CardEffectManager {
         nextCardDamageBonus: Int,
         attackerHasBrute: Boolean,
         enrageCombatDamage: Int = 1,
-        replacementDamage: Int? = null
+        replacementDamage: Int? = null,
+        attackerSharpBlade: Int = 0
     ): Int {
         // Aucun dégât de combat sans victoire.
         if (!attackerHasWon) {
@@ -817,7 +841,12 @@ object CardEffectManager {
 
         // BRUTE inflige au minimum 1 dégât en cas de victoire.
         val baseDamage = when {
-            attackerHasBrute -> maxOf(1, attackerPower - defenderPower)
+            attackerHasBrute -> maxOf(
+                1,
+                attackerPower - defenderPower,
+                attackerSharpBlade
+            )
+            attackerSharpBlade > 0 -> attackerSharpBlade
             attacker.id == CardId.ENRAGE -> enrageCombatDamage
             else -> 1
         }
@@ -1247,6 +1276,27 @@ object CardEffectManager {
         )
     }
 
+    fun buildVampireDamagePendingChoice(
+        game: GameState,
+        owner: ChoiceOwner
+    ): PendingChoice {
+        val hp = if (owner == ChoiceOwner.PLAYER) {
+            game.playerHp
+        } else {
+            game.opponentHp
+        }
+
+        val maxAmount = (hp - 1).coerceIn(0, 2)
+
+        return PendingChoice(
+            type = "VAMPIRE_DAMAGE_CHOICE",
+            cardId = CardId.SEIGNEURVAMPIRE.name,
+            options = (0..maxAmount).map { "HP:$it" },
+            message = "Combien de PV souhaitez-vous dépenser ?",
+            owner = owner
+        )
+    }
+
     fun buildPostCombatSacrificePendingChoice(
         cardId: CardId,
         owner: ChoiceOwner
@@ -1269,6 +1319,9 @@ object CardEffectManager {
 
             CardId.OEIL ->
                 "Sacrifier L'Œil après le combat pour gagner 2 PV ?"
+
+            CardId.SEIGNEURVAMPIRE ->
+                "Sacrifier Le Seigneur Vampire pour gagner 3 PV et détruire une carte de la défausse adverse ?"
 
             else ->
                 "Voulez-vous sacrifier cette carte après le combat ?"
@@ -2791,6 +2844,104 @@ object CardEffectManager {
                     }
                 }
             }
+
+            "LYCANTHROPE_CHOICE" -> {
+
+                if (choice !in pendingChoice.options) {
+                    return game.copy(infoMessage = "Choix invalide")
+                }
+
+                val replacementCardId = if (choice == "TRANSFORM") {
+                    CardId.LOUPGAROU
+                } else {
+                    null
+                }
+
+                if (ownerIsPlayer) {
+                    game.copy(
+                        playerDiscardReplacementCardId = replacementCardId,
+                        playerPostCombatSacrificeHandled = true,
+                        pendingChoice = null,
+                        infoMessage = null
+                    )
+                } else {
+                    game.copy(
+                        opponentDiscardReplacementCardId = replacementCardId,
+                        opponentPostCombatSacrificeHandled = true,
+                        pendingChoice = null,
+                        infoMessage = null
+                    )
+                }
+            }
+
+            "VAMPIRE_DAMAGE_CHOICE" -> {
+                val amount = choice.removePrefix("HP:").toIntOrNull()
+
+                val ownerHp = if (ownerIsPlayer) {
+                    game.playerHp
+                } else {
+                    game.opponentHp
+                }
+
+                if (
+                    choice !in pendingChoice.options ||
+                    amount == null ||
+                    amount !in 0..2 ||
+                    amount >= ownerHp
+                ) {
+                    return game.copy(infoMessage = "Choix invalide")
+                }
+
+                if (ownerIsPlayer) {
+                    game.copy(
+                        playerHp = game.playerHp - amount,
+                        opponentHp = maxOf(0, game.opponentHp - amount),
+                        pendingChoice = null,
+                        playerEffectResolved = true,
+                        infoMessage = null
+                    )
+                } else {
+                    game.copy(
+                        opponentHp = game.opponentHp - amount,
+                        playerHp = maxOf(0, game.playerHp - amount),
+                        pendingChoice = null,
+                        opponentEffectResolved = true,
+                        infoMessage = null
+                    )
+                }
+            }
+
+            "VAMPIRE_DESTROY_CHOICE" -> {
+                val index = choice.removePrefix("DISCARD:").toIntOrNull()
+
+                if (choice !in pendingChoice.options || index == null) {
+                    return game.copy(infoMessage = "Choix invalide")
+                }
+
+                val enemySide = if (ownerIsPlayer) {
+                    CardDestroyManager.Side.OPPONENT
+                } else {
+                    CardDestroyManager.Side.PLAYER
+                }
+
+                val destruction = CardDestroyManager.destroyAt(
+                    game = game,
+                    owner = enemySide,
+                    zone = CardDestroyManager.Zone.DISCARD,
+                    index = index,
+                    cause = CardDestroyManager.Cause.OPPONENT_EFFECT
+                )
+
+                destruction.game.copy(
+                    pendingChoice = null,
+                    infoMessage = if (destruction.destroyed) {
+                        null
+                    } else {
+                        "Destruction impossible"
+                    }
+                )
+            }
+
             // -------------------------------------------------
             // SACRIFICE POST-COMBAT
             // -------------------------------------------------
@@ -2858,6 +3009,14 @@ object CardEffectManager {
                                     }
                                 }
 
+                                CardId.SEIGNEURVAMPIRE.name -> {
+                                    TokenManager.heal(
+                                        game = destroyedGame,
+                                        target = pendingChoice.owner,
+                                        amount = 3
+                                    )
+                                }
+
                                 CardId.DEVINDELUMIERE.name -> {
                                     TokenManager.heal(
                                         game = destroyedGame,
@@ -2914,7 +3073,7 @@ object CardEffectManager {
                                 else -> destroyedGame
                             }
 
-                            rewardedGame.copy(
+                            val completedGame = rewardedGame.copy(
                                 pendingChoice = null,
                                 playerPostCombatSacrificeHandled =
                                     if (ownerIsPlayer) true
@@ -2924,6 +3083,37 @@ object CardEffectManager {
                                     else rewardedGame.opponentPostCombatSacrificeHandled,
                                 infoMessage = null
                             )
+
+                            if (pendingChoice.cardId == CardId.SEIGNEURVAMPIRE.name) {
+                                val enemySide = if (ownerIsPlayer) {
+                                    CardDestroyManager.Side.OPPONENT
+                                } else {
+                                    CardDestroyManager.Side.PLAYER
+                                }
+
+                                val options = CardDestroyManager.eligibleIndices(
+                                    game = completedGame,
+                                    owner = enemySide,
+                                    zone = CardDestroyManager.Zone.DISCARD,
+                                    cause = CardDestroyManager.Cause.OPPONENT_EFFECT
+                                ).map { "DISCARD:$it" }
+
+                                if (options.isNotEmpty()) {
+                                    completedGame.copy(
+                                        pendingChoice = PendingChoice(
+                                            type = "VAMPIRE_DESTROY_CHOICE",
+                                            cardId = CardId.SEIGNEURVAMPIRE.name,
+                                            options = options,
+                                            message = "Choisissez une carte adverse à détruire",
+                                            owner = pendingChoice.owner
+                                        )
+                                    )
+                                } else {
+                                    completedGame
+                                }
+                            } else {
+                                completedGame
+                            }
                         }
                     }
 

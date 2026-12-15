@@ -3112,7 +3112,12 @@ object GameManager {
             nextCardDamageBonus = game.playerCurrentCardDamageBonus,
             attackerHasBrute = playerHasBrute,
             attackerHasWon = combatResult.hasWon(ChoiceOwner.PLAYER),
-            enrageCombatDamage = game.playerEnrageCombatDamage
+            enrageCombatDamage = game.playerEnrageCombatDamage,
+            attackerSharpBlade = CardEffectManager.getSharpBlade(
+                game = game,
+                card = playerCard,
+                isPlayer = true
+            )
         )
 
         val opponentDamage = CardEffectManager.getCombatDamageDealt(
@@ -3123,7 +3128,12 @@ object GameManager {
             nextCardDamageBonus = game.opponentCurrentCardDamageBonus,
             attackerHasBrute = opponentHasBrute,
             attackerHasWon = combatResult.hasWon(ChoiceOwner.OPPONENT),
-            enrageCombatDamage = game.opponentEnrageCombatDamage
+            enrageCombatDamage = game.opponentEnrageCombatDamage,
+            attackerSharpBlade = CardEffectManager.getSharpBlade(
+                game = game,
+                card = opponentCard,
+                isPlayer = false
+            )
         )
 
         println(
@@ -4278,6 +4288,9 @@ object GameManager {
 
                         postCombatResolutionOrder = null,
 
+                        playerDiscardReplacementCardId = null,
+                        opponentDiscardReplacementCardId = null,
+
                         combatResult = CombatResult(),
                         combatCancelledByDodge = false,
 
@@ -4661,6 +4674,18 @@ object GameManager {
                     val playerWonCombat = combatResult.hasWon(ChoiceOwner.PLAYER)
                     val opponentWonCombat = combatResult.hasWon(ChoiceOwner.OPPONENT)
 
+                    val playerSharpBlade = CardEffectManager.getSharpBlade(
+                        game = game,
+                        card = playerCard,
+                        isPlayer = true
+                    )
+
+                    val opponentSharpBlade = CardEffectManager.getSharpBlade(
+                        game = game,
+                        card = opponentCard,
+                        isPlayer = false
+                    )
+
                     val playerSauvageDamage =
                         if (
                             playerCard.id == CardId.SAUVAGE &&
@@ -4705,7 +4730,8 @@ object GameManager {
                                 nextCardDamageBonus = game.playerCurrentCardDamageBonus,
                                 attackerHasBrute = playerHasBrute,
                                 enrageCombatDamage = game.playerEnrageCombatDamage,
-                                replacementDamage = playerSauvageDamage
+                                replacementDamage = playerSauvageDamage,
+                                attackerSharpBlade = playerSharpBlade
                             )
                         }
 
@@ -4725,7 +4751,8 @@ object GameManager {
                                 nextCardDamageBonus = game.opponentCurrentCardDamageBonus,
                                 attackerHasBrute = opponentHasBrute,
                                 enrageCombatDamage = game.opponentEnrageCombatDamage,
-                                replacementDamage = opponentSauvageDamage
+                                replacementDamage = opponentSauvageDamage,
+                                attackerSharpBlade = opponentSharpBlade
                             )
                         }
 
@@ -4780,6 +4807,26 @@ object GameManager {
                         ),
                         phase = TurnPhase.AMBUSH_BEFORE_POST_COMBAT
                     )
+
+                    // =====================================================
+                    // LAME ACÉRÉE — défausse adverse en cas de victoire
+                    // =====================================================
+
+                    if (playerWonCombat && playerSharpBlade > 0) {
+                        updatedGame = CardEffectManager.applyBretteur(
+                            game = updatedGame,
+                            owner = ChoiceOwner.PLAYER,
+                            amount = playerSharpBlade
+                        )
+                    }
+
+                    if (opponentWonCombat && opponentSharpBlade > 0) {
+                        updatedGame = CardEffectManager.applyBretteur(
+                            game = updatedGame,
+                            owner = ChoiceOwner.OPPONENT,
+                            amount = opponentSharpBlade
+                        )
+                    }
 
                     // =====================================================
                     // ROI — soigne autant de PV que les dégâts qu'il inflige
@@ -5028,16 +5075,31 @@ object GameManager {
                         // Les destructions et déplacements tactiques ont déjà
                         // été résolus pendant POST_COMBAT.
 
+                        val playerCardToDiscard = game.lastPlayerCard?.let { card ->
+                            game.playerDiscardReplacementCardId?.let { replacementId ->
+                                CardCatalog.getCard(replacementId)
+                            } ?: card
+                        }
+
+                        val opponentCardToDiscard = game.lastOpponentCard?.let { card ->
+                            game.opponentDiscardReplacementCardId?.let { replacementId ->
+                                CardCatalog.getCard(replacementId)
+                            } ?: card
+                        }
+
                         updatedGame = enterPhase(
                             game = game.copy(
                                 playerDiscard = game.playerDiscard +
-                                        listOfNotNull(game.lastPlayerCard),
+                                        listOfNotNull(playerCardToDiscard),
 
                                 opponentDiscard = game.opponentDiscard +
-                                        listOfNotNull(game.lastOpponentCard),
+                                        listOfNotNull(opponentCardToDiscard),
 
                                 lastPlayerCard = null,
                                 lastOpponentCard = null,
+
+                                playerDiscardReplacementCardId = null,
+                                opponentDiscardReplacementCardId = null,
 
                                 delayedEffects = game.delayedEffects.filter {
                                     it.timing != DelayedEffectTiming.END_TURN

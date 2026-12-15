@@ -230,6 +230,61 @@ object PostCombatEffectResolver {
         }
     }
 
+    private fun resolveTransformation(
+        game: GameState,
+        owner: ChoiceOwner,
+        card: Card
+    ): GameState {
+
+        val ownerIsPlayer = owner == ChoiceOwner.PLAYER
+
+        val alreadyHandled = if (ownerIsPlayer) {
+            game.playerPostCombatSacrificeHandled
+        } else {
+            game.opponentPostCombatSacrificeHandled
+        }
+
+        if (alreadyHandled) return game
+
+        return when {
+
+            // LOUP-GAROU — transformation obligatoire après victoire.
+            card.id == CardId.LOUPGAROU &&
+                    game.combatResult.hasWon(owner) -> {
+
+                if (ownerIsPlayer) {
+                    game.copy(
+                        playerDiscardReplacementCardId = CardId.LYCANTHROPE,
+                        playerPostCombatSacrificeHandled = true
+                    )
+                } else {
+                    game.copy(
+                        opponentDiscardReplacementCardId = CardId.LYCANTHROPE,
+                        opponentPostCombatSacrificeHandled = true
+                    )
+                }
+            }
+
+            // LYCANTHROPE — transformation facultative après défaite.
+            card.id == CardId.LYCANTHROPE &&
+                    game.combatResult.hasLost(owner) -> {
+
+                game.copy(
+                    pendingChoice = PendingChoice(
+                        type = "LYCANTHROPE_CHOICE",
+                        cardId = CardId.LYCANTHROPE.name,
+                        options = listOf("TRANSFORM", "PASS"),
+                        message = "Se transformer en Loup-Garou ?",
+                        owner = owner
+                    ),
+                    infoMessage = null
+                )
+            }
+
+            else -> game
+        }
+    }
+
     private fun moveRevealedCardToTacticalZone(
         game: GameState,
         owner: ChoiceOwner,
@@ -702,7 +757,8 @@ object PostCombatEffectResolver {
                                 playerCard.id == CardId.AGILE ||
                                 playerCard.id == CardId.GARDEVAUDOU ||
                                 playerCard.id == CardId.CONTAGIEUX ||
-                                playerCard.id == CardId.OEIL
+                                playerCard.id == CardId.OEIL ||
+                                playerCard.id == CardId.SEIGNEURVAMPIRE
 
                         )
             ) {
@@ -737,6 +793,16 @@ object PostCombatEffectResolver {
                     canDiscardViewedCards = true
                 )
             }
+
+        updatedGame = resolveTransformation(
+            game = updatedGame,
+            owner = ChoiceOwner.PLAYER,
+            card = playerCard
+        )
+
+        if (updatedGame.pendingChoice != null) {
+            return updatedGame
+        }
 
         // Résolution des effets successifs de la carte.
         updatedGame = resolveChainedCardEffects(
@@ -1081,7 +1147,8 @@ object PostCombatEffectResolver {
                                 opponentCard.id == CardId.AGILE ||
                                 opponentCard.id == CardId.GARDEVAUDOU ||
                                 opponentCard.id == CardId.CONTAGIEUX ||
-                                opponentCard.id == CardId.OEIL
+                                opponentCard.id == CardId.OEIL ||
+                                opponentCard.id == CardId.SEIGNEURVAMPIRE
                         )
             ) {
                 return updatedGame.copy(
@@ -1115,6 +1182,16 @@ object PostCombatEffectResolver {
                     canDiscardViewedCards = true
                 )
             }
+
+        updatedGame = resolveTransformation(
+            game = updatedGame,
+            owner = ChoiceOwner.OPPONENT,
+            card = opponentCard
+        )
+
+        if (updatedGame.pendingChoice != null) {
+            return updatedGame
+        }
 
         // Résolution des effets successifs de la carte.
         updatedGame = resolveChainedCardEffects(

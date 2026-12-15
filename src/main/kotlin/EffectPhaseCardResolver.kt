@@ -201,6 +201,21 @@ object EffectPhaseCardResolver {
                 )
             }
 
+            CardId.LYCANTHROPE -> {
+                CardEffectManager.startScry(
+                    game = game,
+                    sourceId = CardId.LYCANTHROPE.name,
+                    resolver = owner,
+                    target = if (ownerIsPlayer) {
+                        ChoiceOwner.OPPONENT
+                    } else {
+                        ChoiceOwner.PLAYER
+                    },
+                    amount = 1,
+                    canDiscardViewedCards = true
+                )
+            }
+
             CardId.MAGE -> {
                 game.copy(
                     pendingChoice = CardEffectManager.buildMagePendingChoice(
@@ -344,6 +359,27 @@ object EffectPhaseCardResolver {
                     )
                 } else {
                     game
+                }
+            }
+
+            CardId.SEIGNEURVAMPIRE -> {
+                val hp = if (ownerIsPlayer) {
+                    game.playerHp
+                } else {
+                    game.opponentHp
+                }
+
+                if (hp <= 1) {
+                    game
+                } else {
+                    game.copy(
+                        pendingChoice =
+                            CardEffectManager.buildVampireDamagePendingChoice(
+                                game = game,
+                                owner = owner
+                            ),
+                        infoMessage = null
+                    )
                 }
             }
 
