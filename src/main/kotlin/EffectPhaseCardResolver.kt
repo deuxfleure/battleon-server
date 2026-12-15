@@ -111,6 +111,16 @@ object EffectPhaseCardResolver {
                 )
             }
 
+            CardId.ENIGME -> {
+                game.copy(
+                    pendingChoice = CardEffectManager.buildEnigmePendingChoice(
+                        game = game,
+                        owner = owner
+                    ),
+                    infoMessage = null
+                )
+            }
+
             CardId.ENRAGE -> {
                 game.copy(
                     pendingChoice = CardEffectManager.buildEnragePendingChoice(
@@ -400,6 +410,42 @@ object EffectPhaseCardResolver {
                 } else {
                     game.copy(
                         opponentGold = game.opponentGold + 1
+                    )
+                }
+            }
+
+            CardId.VISIONPERCANTE -> {
+                val playerCard = game.lastPlayerCard
+                val opponentCard = game.lastOpponentCard
+
+                if (playerCard == null || opponentCard == null) {
+                    game
+                } else {
+                    val playerPower = CardEffectManager.getEffectivePower(
+                        game = game,
+                        card = playerCard,
+                        ownerGold = game.playerGold,
+                        nextCardPowerBonus = game.playerCurrentCardPowerBonus,
+                        isPlayer = true
+                    )
+
+                    val opponentPower = CardEffectManager.getEffectivePower(
+                        game = game,
+                        card = opponentCard,
+                        ownerGold = game.opponentGold,
+                        nextCardPowerBonus = game.opponentCurrentCardPowerBonus,
+                        isPlayer = false
+                    )
+
+                    val amount = kotlin.math.abs(playerPower - opponentPower)
+
+                    CardEffectManager.startScry(
+                        game = game,
+                        sourceId = CardId.VISIONPERCANTE.name,
+                        resolver = owner,
+                        target = owner,
+                        amount = amount,
+                        canDiscardViewedCards = false
                     )
                 }
             }

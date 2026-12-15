@@ -93,7 +93,17 @@ object CardEffectManager {
         var workingGame = game
         val revealedCards = mutableListOf<Card>()
 
-        repeat(amount) {
+        val availableCards = when (target) {
+            ChoiceOwner.PLAYER ->
+                game.playerDeck.size + game.playerDiscard.size
+
+            ChoiceOwner.OPPONENT ->
+                game.opponentDeck.size + game.opponentDiscard.size
+        }
+
+        val actualAmount = amount.coerceIn(0, availableCards)
+
+        repeat(actualAmount) {
 
             workingGame = DeckManager.reshuffleDiscardIntoDeckIfNeeded(
                 game = workingGame,
@@ -753,6 +763,29 @@ object CardEffectManager {
         return maxOf(1, totalPower)
     }
 
+    fun hasBaseFly(card: Card): Boolean {
+        return when (card.id) {
+            CardId.VISIONPERCANTE -> true
+            else -> false
+        }
+    }
+
+    fun hasFly(
+        game: GameState,
+        card: Card,
+        isPlayer: Boolean
+    ): Boolean {
+        val abilitiesBlocked = if (isPlayer) {
+            game.playerAbilitiesBlocked
+        } else {
+            game.opponentAbilitiesBlocked
+        }
+
+        if (abilitiesBlocked) return false
+
+        return hasBaseFly(card)
+    }
+
     fun hasBrute(
         card: Card,
         nextCardHasBrute: Boolean
@@ -771,27 +804,27 @@ object CardEffectManager {
         defender: Card,
         attackerPower: Int,
         defenderPower: Int,
+        attackerHasWon: Boolean,
         nextCardDamageBonus: Int,
         attackerHasBrute: Boolean,
         enrageCombatDamage: Int = 1,
         replacementDamage: Int? = null
     ): Int {
-        // Aucun dégât si cette carte ne gagne pas le combat.
-        if (attackerPower <= defenderPower) {
+        // Aucun dégât de combat sans victoire.
+        if (!attackerHasWon) {
             return 0
         }
 
-        // Dégâts normaux : BRUTE, ENRAGE et bonus.
+        // BRUTE inflige au minimum 1 dégât en cas de victoire.
         val baseDamage = when {
-            attackerHasBrute -> attackerPower - defenderPower
+            attackerHasBrute -> maxOf(1, attackerPower - defenderPower)
             attacker.id == CardId.ENRAGE -> enrageCombatDamage
             else -> 1
         }
 
         val normalDamage = baseDamage + nextCardDamageBonus
 
-        // Les effets de remplacement ont priorité sur les dégâts normaux.
-        // null = aucun remplacement ; 0 = remplacement par zéro dégât.
+        // Les effets de remplacement restent prioritaires.
         return replacementDamage ?: normalDamage
     }
 
@@ -1482,6 +1515,47 @@ object CardEffectManager {
             cardId = sourceId.name,
             options = options + "PASS",
             message = "Choisissez une carte de votre taverne à recycler, ou passez.",
+            owner = owner
+        )
+    }
+
+    fun buildEnigmePendingChoice(
+        game: GameState,
+        owner: ChoiceOwner
+    ): PendingChoice {
+
+        val ownerSide = if (owner == ChoiceOwner.PLAYER) {
+            CardDestroyManager.Side.PLAYER
+        } else {
+            CardDestroyManager.Side.OPPONENT
+        }
+
+        val discard = if (owner == ChoiceOwner.PLAYER) {
+            game.playerDiscard
+        } else {
+            game.opponentDiscard
+        }
+
+        val destroyOptions = CardDestroyManager.eligibleIndices(
+            game = game,
+            owner = ownerSide,
+            zone = CardDestroyManager.Zone.DISCARD,
+            cause = CardDestroyManager.Cause.OWN_EFFECT
+        ).map { index ->
+            "CARD:${discard[index].id.name}"
+        }.distinct()
+
+        return PendingChoice(
+            type = "ENIGME_CHOICE",
+            cardId = CardId.ENIGME.name,
+            options = listOf(
+                "SCRY",
+                "DARK_SCRY",
+                "COLLECT",
+                "BURN",
+                "DISEASE"
+            ) + destroyOptions,
+            message = "Choisissez un effet pour L'Énigme",
             owner = owner
         )
     }
@@ -3265,6 +3339,116 @@ object CardEffectManager {
                         infoMessage = null
                     )
                 }
+            }
+
+            "ENIGME_CHOICE" -> {
+
+                if (choice !in pendingChoice.options) {
+                    return game.copy(infoMessage = "Choix invalide")
+                }
+
+                val owner = pendingChoice.owner
+
+                val enemy = if (ownerIsPlayer) {
+                    ChoiceOwner.OPPONENT
+                } else {
+                    ChoiceOwner.PLAYER
+                }
+
+                val clearedGame = game.copy(
+                    pendingChoice = null,
+                    infoMessage = null
+                )
+
+                if (choice == "SCRY" || choice == "DARK_SCRY") {
+                    return startScry(
+                        game = clearedGame,
+                        sourceId = CardId.ENIGME.name,
+                        resolver = owner,
+                        target = if (choice == "SCRY") owner else enemy,
+                        amount = 1,
+                        canDiscardViewedCards = true
+                    )
+                }
+
+                val updatedGame = when {
+
+                    choice == "COLLECT" -> {
+                        if (ownerIsPlayer) {
+                            clearedGame.copy(
+                                playerGold = clearedGame.playerGold + 1
+                            )
+                        } else {
+                            clearedGame.copy(
+                                opponentGold = clearedGame.opponentGold + 1
+                            )
+                        }
+                    }
+
+                    choice == "BURN" -> {
+                        addBurnToken(
+                            game = clearedGame,
+                            target = enemy
+                        )
+                    }
+
+                    choice == "DISEASE" -> {
+                        addDiseaseToken(
+                            game = clearedGame,
+                            target = enemy
+                        )
+                    }
+
+                    choice.startsWith("CARD:") -> {
+
+                        val cardName = choice.removePrefix("CARD:")
+
+                        val discard = if (ownerIsPlayer) {
+                            game.playerDiscard
+                        } else {
+                            game.opponentDiscard
+                        }
+
+                        val index = discard.indexOfFirst {
+                            it.id.name == cardName
+                        }
+
+                        val destruction = CardDestroyManager.destroyAt(
+                            game = clearedGame,
+                            owner = if (ownerIsPlayer) {
+                                CardDestroyManager.Side.PLAYER
+                            } else {
+                                CardDestroyManager.Side.OPPONENT
+                            },
+                            zone = CardDestroyManager.Zone.DISCARD,
+                            index = index,
+                            cause = CardDestroyManager.Cause.OWN_EFFECT
+                        )
+
+                        if (!destruction.destroyed) {
+                            return game.copy(
+                                infoMessage = "Destruction impossible"
+                            )
+                        }
+
+                        destruction.game
+                    }
+
+                    else -> {
+                        return game.copy(infoMessage = "Choix invalide")
+                    }
+                }
+
+                updatedGame.copy(
+                    pendingChoice = null,
+                    playerEffectResolved =
+                        if (ownerIsPlayer) true
+                        else updatedGame.playerEffectResolved,
+                    opponentEffectResolved =
+                        if (!ownerIsPlayer) true
+                        else updatedGame.opponentEffectResolved,
+                    infoMessage = null
+                )
             }
 
 

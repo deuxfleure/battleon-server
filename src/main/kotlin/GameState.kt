@@ -439,6 +439,9 @@ data class GameState(
     // 9b. effet visuel
     // =========================================================
 
+    // Résultat réel du combat, indépendant des dégâts infligés.
+    val combatResult: CombatResult = CombatResult(),
+
     val combatDamageToPlayer: Int = 0,
     val combatDamageToOpponent: Int = 0,
 

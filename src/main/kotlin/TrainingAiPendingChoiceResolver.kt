@@ -732,6 +732,36 @@ object TrainingAiPendingChoiceResolver {
                 }
             }
 
+            "ENIGME_CHOICE" -> {
+
+                val skeletonOptions = listOf(
+                    "CARD:${CardId.SQUELETTE_HANTE.name}",
+                    "CARD:${CardId.SQUELETTE_FAIBLESSE.name}",
+                    "CARD:${CardId.SQUELETTE_MALEDICTION.name}"
+                )
+
+                val skeletonOption = skeletonOptions.firstOrNull {
+                    it in pendingChoice.options
+                }
+
+                val cursedOption = "CARD:${CardId.CURSED.name}"
+
+                val enemyCard = if (
+                    pendingChoice.owner == ChoiceOwner.OPPONENT
+                ) {
+                    game.lastPlayerCard
+                } else {
+                    game.lastOpponentCard
+                }
+
+                when {
+                    skeletonOption != null -> skeletonOption
+                    cursedOption in pendingChoice.options -> cursedOption
+                    enemyCard?.power == 1 -> "BURN"
+                    else -> "COLLECT"
+                }
+            }
+
             // -----------------------------------
             // MAGE
             // -----------------------------------

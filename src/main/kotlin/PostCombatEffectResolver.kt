@@ -392,8 +392,8 @@ object PostCombatEffectResolver {
         opponentPower: Int
     ): GameState {
         var updatedGame = game
-        val playerWonCombat = playerPower > opponentPower
-        val playerLostCombat = playerPower < opponentPower
+        val playerWonCombat = game.combatResult.hasWon(ChoiceOwner.PLAYER)
+        val playerLostCombat = game.combatResult.hasLost(ChoiceOwner.PLAYER)
 
         // Soin différé de Tique : peut s'appliquer même si la carte révélée
         // a été détruite entretemps.
@@ -568,7 +568,7 @@ object PostCombatEffectResolver {
                         )
                     }
 
-                    if (playerPower > opponentPower) {
+                    if (playerWonCombat) {
                         updatedGame = CardEffectManager.applyBretteur(
                             game = updatedGame,
                             owner = ChoiceOwner.PLAYER,
@@ -668,7 +668,7 @@ object PostCombatEffectResolver {
             }
             if (
                 !updatedGame.playerPostCombatSacrificeHandled &&
-                playerPower > opponentPower &&
+                playerWonCombat &&
                 playerCard.id == CardId.ARAIGNEEGEANTE
             ) {
                 return updatedGame.copy(
@@ -772,8 +772,8 @@ object PostCombatEffectResolver {
         opponentPower: Int
     ): GameState {
         var updatedGame = game
-        val opponentWonCombat = opponentPower > playerPower
-        val opponentLostCombat = opponentPower < playerPower
+        val opponentWonCombat = game.combatResult.hasWon(ChoiceOwner.OPPONENT)
+        val opponentLostCombat = game.combatResult.hasLost(ChoiceOwner.OPPONENT)
 
         if (updatedGame.opponentTiqueHealPending) {
             updatedGame = updatedGame.copy(opponentTiqueHealPending = false)
@@ -948,7 +948,7 @@ object PostCombatEffectResolver {
                     )
                 }
 
-                if (opponentPower > playerPower) {
+                if (opponentWonCombat) {
                     updatedGame = CardEffectManager.applyBretteur(
                         game = updatedGame,
                         owner = ChoiceOwner.OPPONENT,
@@ -1047,7 +1047,7 @@ object PostCombatEffectResolver {
 
             if (
                 !updatedGame.opponentPostCombatSacrificeHandled &&
-                opponentPower > playerPower &&
+                opponentWonCombat &&
                 opponentCard.id == CardId.ARAIGNEEGEANTE
             ) {
                 return updatedGame.copy(

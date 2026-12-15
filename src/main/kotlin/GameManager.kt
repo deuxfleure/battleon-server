@@ -3086,6 +3086,14 @@ object GameManager {
             isPlayer = false
         )
 
+        val combatResult = CombatResultResolver.resolve(
+            game = game,
+            playerCard = playerCard,
+            opponentCard = opponentCard,
+            playerPower = playerPower,
+            opponentPower = opponentPower
+        )
+
         val playerHasBrute = CardEffectManager.hasBrute(
             card = playerCard,
             nextCardHasBrute = game.playerCurrentCardHasBruteBonus
@@ -3103,6 +3111,7 @@ object GameManager {
             defenderPower = opponentPower,
             nextCardDamageBonus = game.playerCurrentCardDamageBonus,
             attackerHasBrute = playerHasBrute,
+            attackerHasWon = combatResult.hasWon(ChoiceOwner.PLAYER),
             enrageCombatDamage = game.playerEnrageCombatDamage
         )
 
@@ -3113,6 +3122,7 @@ object GameManager {
             defenderPower = playerPower,
             nextCardDamageBonus = game.opponentCurrentCardDamageBonus,
             attackerHasBrute = opponentHasBrute,
+            attackerHasWon = combatResult.hasWon(ChoiceOwner.OPPONENT),
             enrageCombatDamage = game.opponentEnrageCombatDamage
         )
 
@@ -3121,6 +3131,8 @@ object GameManager {
                     "Player: ${playerCard.id} (PP=$playerPower) | " +
                     "Opponent: ${opponentCard.id} (OP=$opponentPower) | " +
                     "DMG: Player->$playerDamage / Opponent->$opponentDamage"
+                    + " | Winner: ${combatResult.winner}" +
+                    " | Reason: ${combatResult.victoryReason}"
         )
     }
 
@@ -4266,6 +4278,7 @@ object GameManager {
 
                         postCombatResolutionOrder = null,
 
+                        combatResult = CombatResult(),
                         combatCancelledByDodge = false,
 
                         ),
@@ -4637,12 +4650,23 @@ object GameManager {
                         isPlayer = false
                     )
 
+                    val combatResult = CombatResultResolver.resolve(
+                        game = game,
+                        playerCard = playerCard,
+                        opponentCard = opponentCard,
+                        playerPower = playerEffectivePower,
+                        opponentPower = opponentEffectivePower
+                    )
+
+                    val playerWonCombat = combatResult.hasWon(ChoiceOwner.PLAYER)
+                    val opponentWonCombat = combatResult.hasWon(ChoiceOwner.OPPONENT)
+
                     val playerSauvageDamage =
                         if (
                             playerCard.id == CardId.SAUVAGE &&
                             !game.playerAbilitiesBlocked &&
                             !game.playerCardEffectsBlockedByAmbush &&
-                            playerEffectivePower > opponentEffectivePower
+                            playerWonCombat
                         ) {
                             CardEffectManager.countBeastLink(game, ChoiceOwner.PLAYER)
                                 .takeIf { it >= 6 }
@@ -4656,7 +4680,7 @@ object GameManager {
                             opponentCard.id == CardId.SAUVAGE &&
                             !game.opponentAbilitiesBlocked &&
                             !game.opponentCardEffectsBlockedByAmbush &&
-                            opponentEffectivePower > playerEffectivePower
+                            opponentWonCombat
                         ) {
                             CardEffectManager.countBeastLink(game, ChoiceOwner.OPPONENT)
                                 .takeIf { it >= 6 }
@@ -4668,7 +4692,7 @@ object GameManager {
                     val playerDamageDealt =
                         if (
                             playerCard.id == CardId.TRAPPEUR &&
-                            playerEffectivePower > opponentEffectivePower
+                            playerWonCombat
                         ) {
                             0
                         } else {
@@ -4677,6 +4701,7 @@ object GameManager {
                                 defender = opponentCard,
                                 attackerPower = playerEffectivePower,
                                 defenderPower = opponentEffectivePower,
+                                attackerHasWon = playerWonCombat,
                                 nextCardDamageBonus = game.playerCurrentCardDamageBonus,
                                 attackerHasBrute = playerHasBrute,
                                 enrageCombatDamage = game.playerEnrageCombatDamage,
@@ -4687,7 +4712,7 @@ object GameManager {
                     val opponentDamageDealt =
                         if (
                             opponentCard.id == CardId.TRAPPEUR &&
-                            opponentEffectivePower > playerEffectivePower
+                            opponentWonCombat
                         ) {
                             0
                         } else {
@@ -4696,6 +4721,7 @@ object GameManager {
                                 defender = playerCard,
                                 attackerPower = opponentEffectivePower,
                                 defenderPower = playerEffectivePower,
+                                attackerHasWon = opponentWonCombat,
                                 nextCardDamageBonus = game.opponentCurrentCardDamageBonus,
                                 attackerHasBrute = opponentHasBrute,
                                 enrageCombatDamage = game.opponentEnrageCombatDamage,
@@ -4718,10 +4744,10 @@ object GameManager {
                         )
 
                     val playerLostCombat =
-                        opponentEffectivePower > playerEffectivePower
+                        combatResult.hasLost(ChoiceOwner.PLAYER)
 
                     val opponentLostCombat =
-                        playerEffectivePower > opponentEffectivePower
+                        combatResult.hasLost(ChoiceOwner.OPPONENT)
 
                     val burnDamageToPlayer =
                         if (playerHasBurn && playerLostCombat) 1 else 0
@@ -4743,6 +4769,9 @@ object GameManager {
                         game = game.copy(
                             playerHp = newPlayerHp,
                             opponentHp = newOpponentHp,
+
+                            combatResult = combatResult,
+
                             combatDamageToPlayer = opponentDamageDealt,
                             combatDamageToOpponent = playerDamageDealt,
 
