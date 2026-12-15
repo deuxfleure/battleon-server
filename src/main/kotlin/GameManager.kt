@@ -1662,6 +1662,10 @@ object GameManager {
                     tacticalCard.entryType == TacticalEntryType.AMBUSH
                 }
 
+                CardId.MOUCHERON -> {
+                    tacticalCard.entryType == TacticalEntryType.AMBUSH
+                }
+
                 CardId.REINEARAIGNEE -> {
                     tacticalCard.entryType == TacticalEntryType.PREPARATION
                 }
@@ -2067,6 +2071,40 @@ object GameManager {
         val tacticalCard = tacticalCards[tacticalCardIndex]
 
         var updatedGame = when (tacticalCard.card.id) {
+
+            CardId.MOUCHERON -> {
+
+                val discardedGame = when (owner) {
+                    ChoiceOwner.PLAYER -> game.copy(
+                        playerAmbush = game.playerAmbush.filterIndexed { index, _ ->
+                            index != tacticalCardIndex
+                        },
+                        playerDiscard = game.playerDiscard + tacticalCard.card
+                    )
+
+                    ChoiceOwner.OPPONENT -> game.copy(
+                        opponentAmbush = game.opponentAmbush.filterIndexed { index, _ ->
+                            index != tacticalCardIndex
+                        },
+                        opponentDiscard = game.opponentDiscard + tacticalCard.card
+                    )
+                }
+
+                discardedGame.copy(
+                    pendingChoice = PendingChoice(
+                        type = "MOUCHERON_ACTION_CHOICE",
+                        cardId = CardId.MOUCHERON.name,
+                        options = listOf(
+                            "SCRY",
+                            "HEADS",
+                            "TAILS"
+                        ),
+                        message = "Moucheron : choisissez une action",
+                        owner = owner
+                    ),
+                    infoMessage = null
+                )
+            }
 
             CardId.MUSICIEN -> {
                 when (owner) {
@@ -5442,7 +5480,8 @@ object GameManager {
 
         return when (game.phase) {
             TurnPhase.PRE_START -> true
-            TurnPhase.SHOP_RESOLUTION -> true
+            TurnPhase.SHOP_RESOLUTION ->
+                !isAiControlledOpponent(game) || !game.playerPassedShop
             TurnPhase.END_TURN -> true
 
             TurnPhase.AMBUSH_BEFORE_REVEAL,

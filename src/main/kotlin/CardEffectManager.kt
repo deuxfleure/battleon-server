@@ -1698,6 +1698,58 @@ object CardEffectManager {
 
         return when (pendingChoice.type) {
 
+            "MOUCHERON_ACTION_CHOICE" -> {
+
+                if (choice !in pendingChoice.options) {
+                    game.copy(infoMessage = "Choix invalide")
+                } else {
+
+                    val clearedGame = game.copy(
+                        pendingChoice = null,
+                        infoMessage = null
+                    )
+
+                    when (choice) {
+
+                        "SCRY" -> {
+                            startScry(
+                                game = clearedGame,
+                                sourceId = CardId.MOUCHERON.name,
+                                resolver = pendingChoice.owner,
+                                target = pendingChoice.owner,
+                                amount = 1,
+                                completionContext = ScryCompletionContext.AMBUSH,
+                                canDiscardViewedCards = true
+                            )
+                        }
+
+                        "HEADS", "TAILS" -> {
+
+                            val flippedGame = CoinFlipManager.resolve(
+                                game = clearedGame,
+                                owner = pendingChoice.owner,
+                                sourceCardId = CardId.MOUCHERON,
+                                chosenFace = CoinFace.valueOf(choice)
+                            )
+
+                            val event = flippedGame.coinFlipEvents.last()
+
+                            if (event.isSuccess) {
+                                TokenManager.heal(
+                                    game = flippedGame,
+                                    target = pendingChoice.owner,
+                                    amount = 1
+                                )
+                            } else {
+                                flippedGame
+                            }
+                        }
+
+                        else -> game
+                    }
+                }
+            }
+
 
             "ESPIEGLE_CHOICE" -> {
                 if (choice !in pendingChoice.options) {

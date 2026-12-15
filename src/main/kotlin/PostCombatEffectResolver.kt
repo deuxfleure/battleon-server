@@ -524,6 +524,21 @@ object PostCombatEffectResolver {
                         target = ChoiceOwner.PLAYER
                     )
                 }
+                // MOUCHERON — Maladie et Poison 2 en cas de défaite.
+                if (playerLostCombat && playerCard.id == CardId.MOUCHERON) {
+                    updatedGame = CardEffectManager.addDiseaseToken(
+                        game = updatedGame,
+                        target = ChoiceOwner.OPPONENT
+                    )
+
+                    updatedGame = CardEffectManager.addPoisonToken(
+                        game = updatedGame,
+                        target = ChoiceOwner.OPPONENT,
+                        source = ChoiceOwner.PLAYER,
+                        amount = 2
+                    )
+                }
+
                 // OEUF D'ARAIGNÉE — poison si perte
                 if (playerLostCombat && playerCard.id == CardId.OEUFDARAIGNEE) {
                     updatedGame = CardEffectManager.addPoisonToken(
@@ -928,6 +943,21 @@ object PostCombatEffectResolver {
                             updatedGame.playerNextCardPowerBonus - 1
                     )
                 }
+            }
+
+            // MOUCHERON — Maladie et Poison 2 en cas de défaite.
+            if (opponentLostCombat && opponentCard.id == CardId.MOUCHERON) {
+                updatedGame = CardEffectManager.addDiseaseToken(
+                    game = updatedGame,
+                    target = ChoiceOwner.PLAYER
+                )
+
+                updatedGame = CardEffectManager.addPoisonToken(
+                    game = updatedGame,
+                    target = ChoiceOwner.PLAYER,
+                    source = ChoiceOwner.OPPONENT,
+                    amount = 2
+                )
             }
 
             // OEUF D'ARAIGNÉE — poison si perte

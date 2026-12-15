@@ -225,6 +225,8 @@ object GameStateMapper {
 
             shopRoundState = state.shopRoundState,
 
+            coinFlipEvents = state.coinFlipEvents,
+
             shopRoundResultId = state.shopRoundResultId,
 
             playerLastShopRoundStatus =

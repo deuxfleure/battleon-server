@@ -237,6 +237,8 @@ data class GameStateResponse(
 
     val shopRoundState: ShopRoundState,
 
+    val coinFlipEvents: List<CoinFlipEvent> = emptyList(),
+
     val shopRoundResultId: Long = 0L,
     val playerLastShopRoundStatus: ShopPurchaseStatus = ShopPurchaseStatus.NONE,
     val opponentLastShopRoundStatus: ShopPurchaseStatus = ShopPurchaseStatus.NONE,

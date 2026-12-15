@@ -519,6 +519,9 @@ data class GameState(
 
     val shopRoundState: ShopRoundState = ShopRoundState.IDLE,
 
+    // Historique des lancers de pièce de la partie.
+    val coinFlipEvents: List<CoinFlipEvent> = emptyList(),
+
     // Dernier résultat complet d'un cycle d'achat PvP.
     val shopRoundResultId: Long = 0L,
     val playerLastShopRoundStatus: ShopPurchaseStatus = ShopPurchaseStatus.NONE,
