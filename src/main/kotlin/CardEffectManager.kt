@@ -23,6 +23,48 @@ object CardEffectManager {
                 revealedCount
     }
 
+    fun countOwnedCardCopies(
+        game: GameState,
+        owner: ChoiceOwner,
+        cardId: CardId
+    ): Int {
+        val isPlayer = owner == ChoiceOwner.PLAYER
+
+        val deck = if (isPlayer)
+            game.playerDeck else game.opponentDeck
+
+        val discard = if (isPlayer)
+            game.playerDiscard else game.opponentDiscard
+
+        val ambush = if (isPlayer)
+            game.playerAmbush else game.opponentAmbush
+
+        val revealed = if (isPlayer)
+            game.lastPlayerCard else game.lastOpponentCard
+
+        return deck.count { it.id == cardId } +
+                discard.count { it.id == cardId } +
+                ambush.count { it.card.id == cardId } +
+                (if (revealed?.id == cardId) 1 else 0)
+    }
+
+    fun hasCardInAmbush(
+        game: GameState,
+        owner: ChoiceOwner,
+        cardId: CardId
+    ): Boolean {
+        val tacticalCards = if (owner == ChoiceOwner.PLAYER) {
+            game.playerAmbush
+        } else {
+            game.opponentAmbush
+        }
+
+        return tacticalCards.any {
+            it.entryType == TacticalEntryType.AMBUSH &&
+                    it.card.id == cardId
+        }
+    }
+
     //-----------------------
     // ------ Scrutage-------
     //-----------------------
@@ -962,6 +1004,85 @@ object CardEffectManager {
         )
     }
 
+    fun getCanonnierAvailableOptions(
+        game: GameState,
+        owner: ChoiceOwner
+    ): List<String> {
+
+        if (!PhaseManager.isTacticalWindow(game.phase)) {
+            return emptyList()
+        }
+
+        if (!hasCardInAmbush(game, owner, CardId.CANONNIER)) {
+            return emptyList()
+        }
+
+        val isPlayer = owner == ChoiceOwner.PLAYER
+
+        val gold = if (isPlayer)
+            game.playerGold else game.opponentGold
+
+        val ownerSide = if (isPlayer)
+            CardDestroyManager.Side.PLAYER
+        else
+            CardDestroyManager.Side.OPPONENT
+
+        val enemySide = if (isPlayer)
+            CardDestroyManager.Side.OPPONENT
+        else
+            CardDestroyManager.Side.PLAYER
+
+        val revealedCard = if (isPlayer)
+            game.lastPlayerCard else game.lastOpponentCard
+
+        return buildList {
+
+            // FABRICATION — 1 Or
+            if (
+                gold >= 1 &&
+                countOwnedCardCopies(
+                    game,
+                    owner,
+                    CardId.BOULETDECANON
+                ) < 2
+            ) {
+                add("CREATE_CANNONBALL")
+            }
+
+            // AUTODESTRUCTION
+            if (
+                CardDestroyManager.passesFiveCardRule(
+                    game,
+                    ownerSide
+                ) &&
+                CardDestroyManager.eligibleIndices(
+                    game = game,
+                    owner = enemySide,
+                    zone = CardDestroyManager.Zone.DISCARD,
+                    cause = CardDestroyManager.Cause.OPPONENT_EFFECT
+                ).isNotEmpty()
+            ) {
+                add("DESTROY_ENEMY_CARD")
+            }
+
+            // TIR DE CANON — 2 Or
+            if (
+                game.phase == TurnPhase.AMBUSH_BEFORE_POST_COMBAT &&
+                gold >= 2 &&
+                revealedCard?.id == CardId.BOULETDECANON &&
+                CardDestroyManager.canDestroy(
+                    game = game,
+                    owner = ownerSide,
+                    zone = CardDestroyManager.Zone.REVEALED,
+                    card = revealedCard,
+                    cause = CardDestroyManager.Cause.OWN_EFFECT
+                )
+            ) {
+                add("FIRE_CANNON")
+            }
+        }
+    }
+
     fun buildOniFleauDeGivrePendingChoice(
         game: GameState,
         owner: ChoiceOwner
@@ -1697,6 +1818,191 @@ object CardEffectManager {
         val ownerIsPlayer = pendingChoice.owner == ChoiceOwner.PLAYER
 
         return when (pendingChoice.type) {
+
+            "CANONNIER_DESTROY_CHOICE" -> {
+
+                val owner = pendingChoice.owner
+
+                val ownerSide = if (ownerIsPlayer)
+                    CardDestroyManager.Side.PLAYER
+                else
+                    CardDestroyManager.Side.OPPONENT
+
+                val enemySide = if (ownerIsPlayer)
+                    CardDestroyManager.Side.OPPONENT
+                else
+                    CardDestroyManager.Side.PLAYER
+
+                when {
+                    choice !in pendingChoice.options -> {
+                        game.copy(infoMessage = "Choix invalide")
+                    }
+
+                    choice == "PASS" -> {
+                        game.copy(
+                            pendingChoice = null,
+                            infoMessage = null
+                        )
+                    }
+
+                    "DESTROY_ENEMY_CARD" !in
+                            getCanonnierAvailableOptions(game, owner) -> {
+                        game.copy(infoMessage = "Action indisponible")
+                    }
+
+                    else -> {
+
+                        val targetIndex = choice
+                            .removePrefix("DISCARD:")
+                            .toIntOrNull() ?: -1
+
+                        val selfDestruction = CardDestroyManager.destroyById(
+                            game = game,
+                            owner = ownerSide,
+                            zone = CardDestroyManager.Zone.AMBUSH,
+                            cardId = CardId.CANONNIER,
+                            cause = CardDestroyManager.Cause.OWN_EFFECT
+                        )
+
+                        if (!selfDestruction.destroyed) {
+                            game.copy(infoMessage = "Destruction impossible")
+                        } else {
+
+                            val enemyDestruction = CardDestroyManager.destroyAt(
+                                game = selfDestruction.game,
+                                owner = enemySide,
+                                zone = CardDestroyManager.Zone.DISCARD,
+                                index = targetIndex,
+                                cause = CardDestroyManager.Cause.OPPONENT_EFFECT
+                            )
+
+                            if (!enemyDestruction.destroyed) {
+                                game.copy(infoMessage = "Cible invalide")
+                            } else {
+                                enemyDestruction.game.copy(
+                                    pendingChoice = null,
+                                    infoMessage = null
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            "CANONNIER_ACTION_CHOICE" -> {
+
+                val availableOptions = getCanonnierAvailableOptions(
+                    game = game,
+                    owner = pendingChoice.owner
+                )
+
+                when {
+                    choice !in pendingChoice.options -> {
+                        game.copy(infoMessage = "Choix invalide")
+                    }
+
+                    choice == "PASS" -> {
+                        game.copy(
+                            pendingChoice = null,
+                            infoMessage = null
+                        )
+                    }
+
+                    choice !in availableOptions -> {
+                        game.copy(infoMessage = "Action indisponible")
+                    }
+
+                    choice == "CREATE_CANNONBALL" -> {
+
+                        val cannonball = CardCatalog.getCard(
+                            CardId.BOULETDECANON
+                        )
+
+                        if (ownerIsPlayer) {
+                            game.copy(
+                                playerGold = game.playerGold - 1,
+                                playerDiscard = game.playerDiscard + cannonball,
+                                pendingChoice = null,
+                                infoMessage = null
+                            )
+                        } else {
+                            game.copy(
+                                opponentGold = game.opponentGold - 1,
+                                opponentDiscard = game.opponentDiscard + cannonball,
+                                pendingChoice = null,
+                                infoMessage = null
+                            )
+                        }
+                    }
+
+                    choice == "DESTROY_ENEMY_CARD" -> {
+
+                        val enemySide = if (ownerIsPlayer)
+                            CardDestroyManager.Side.OPPONENT
+                        else
+                            CardDestroyManager.Side.PLAYER
+
+                        val eligibleIndices = CardDestroyManager.eligibleIndices(
+                            game = game,
+                            owner = enemySide,
+                            zone = CardDestroyManager.Zone.DISCARD,
+                            cause = CardDestroyManager.Cause.OPPONENT_EFFECT
+                        )
+
+                        game.copy(
+                            pendingChoice = PendingChoice(
+                                type = "CANONNIER_DESTROY_CHOICE",
+                                cardId = CardId.CANONNIER.name,
+                                options = eligibleIndices.map { "DISCARD:$it" } + "PASS",
+                                message = "Canonnier : choisissez une carte adverse à détruire",
+                                owner = pendingChoice.owner
+                            ),
+                            infoMessage = null
+                        )
+                    }
+
+                    choice == "FIRE_CANNON" -> {
+
+                        val ownerSide = if (ownerIsPlayer)
+                            CardDestroyManager.Side.PLAYER
+                        else
+                            CardDestroyManager.Side.OPPONENT
+
+                        val destruction = CardDestroyManager.destroyRevealed(
+                            game = game,
+                            owner = ownerSide,
+                            cause = CardDestroyManager.Cause.OWN_EFFECT
+                        )
+
+                        if (!destruction.destroyed) {
+                            game.copy(infoMessage = "Destruction impossible")
+                        } else {
+
+                            val updatedGame = destruction.game
+
+                            if (ownerIsPlayer) {
+                                updatedGame.copy(
+                                    playerGold = updatedGame.playerGold - 2,
+                                    opponentHp = (updatedGame.opponentHp - 2)
+                                        .coerceAtLeast(0),
+                                    pendingChoice = null,
+                                    infoMessage = null
+                                )
+                            } else {
+                                updatedGame.copy(
+                                    opponentGold = updatedGame.opponentGold - 2,
+                                    playerHp = (updatedGame.playerHp - 2)
+                                        .coerceAtLeast(0),
+                                    pendingChoice = null,
+                                    infoMessage = null
+                                )
+                            }
+                        }
+                    }
+
+                    else -> game
+                }
+            }
 
             "MOUCHERON_ACTION_CHOICE" -> {
 

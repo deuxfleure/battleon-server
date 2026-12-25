@@ -81,6 +81,30 @@ object EffectPhaseCardResolver {
                 }
             }
 
+            CardId.BOULETDECANON -> {
+                if (
+                    CardEffectManager.hasCardInAmbush(
+                        game = game,
+                        owner = owner,
+                        cardId = CardId.CANONNIER
+                    )
+                ) {
+                    if (ownerIsPlayer) {
+                        game.copy(
+                            opponentHp = maxOf(0, game.opponentHp - 1),
+                            infoMessage = null
+                        )
+                    } else {
+                        game.copy(
+                            playerHp = maxOf(0, game.playerHp - 1),
+                            infoMessage = null
+                        )
+                    }
+                } else {
+                    game.copy(infoMessage = null)
+                }
+            }
+
             CardId.CURSED,
             CardId.SQUELETTE_HANTE -> {
                 CardEffectManager.discardTopCardWithReshuffleIfNeeded(

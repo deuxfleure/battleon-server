@@ -1666,6 +1666,14 @@ object GameManager {
                     tacticalCard.entryType == TacticalEntryType.AMBUSH
                 }
 
+                CardId.CANONNIER -> {
+                    tacticalCard.entryType == TacticalEntryType.AMBUSH &&
+                            CardEffectManager.getCanonnierAvailableOptions(
+                                game = game,
+                                owner = owner
+                            ).isNotEmpty()
+                }
+
                 CardId.REINEARAIGNEE -> {
                     tacticalCard.entryType == TacticalEntryType.PREPARATION
                 }
@@ -2100,6 +2108,22 @@ object GameManager {
                             "TAILS"
                         ),
                         message = "Moucheron : choisissez une action",
+                        owner = owner
+                    ),
+                    infoMessage = null
+                )
+            }
+
+            CardId.CANONNIER -> {
+                game.copy(
+                    pendingChoice = PendingChoice(
+                        type = "CANONNIER_ACTION_CHOICE",
+                        cardId = CardId.CANONNIER.name,
+                        options = CardEffectManager.getCanonnierAvailableOptions(
+                            game = game,
+                            owner = owner
+                        ) + "PASS",
+                        message = "Canonnier : choisissez une action",
                         owner = owner
                     ),
                     infoMessage = null
@@ -5426,33 +5450,19 @@ object GameManager {
             choice = choice
         )
 
-        // TRAPPEUR — reprise de la fenêtre tactique
-        // uniquement lorsque le dernier choix est terminé.
-        val trapperChoiceJustFinished =
+        // Reprise de la fenêtre tactique lorsque
+        // tous les choix interactifs sont terminés.
+        val tacticalChoiceJustFinished =
             isAmbushPhase(game.phase) &&
-                    pendingChoiceBeforeResolution?.type in listOf(
-                "TRAPPEUR_ACTION_CHOICE",
-                "TRAPPEUR_COUNTER_CHOICE",
-                "TRAPPEUR_DEBUSQUER_CHOICE"
-            ) &&
-                    updatedGame.pendingChoice == null
+                    game.ambushActionMenuOpen &&
+                    pendingChoiceBeforeResolution != null &&
+                    updatedGame.pendingChoice == null &&
+                    updatedGame.activeScryState == null
 
-        if (trapperChoiceJustFinished) {
+        if (tacticalChoiceJustFinished) {
             updatedGame = resumeAmbushAfterPendingChoice(
                 game = updatedGame,
                 owner = pendingChoiceBeforeResolution!!.owner
-            )
-        }
-
-        val ambushScryJustFinished =
-            activeScryBeforeResolution?.completionContext == ScryCompletionContext.AMBUSH &&
-                    updatedGame.activeScryState == null &&
-                    updatedGame.pendingChoice == null
-
-        if (ambushScryJustFinished && !trapperChoiceJustFinished) {
-            updatedGame = resumeAmbushAfterPendingChoice(
-                game = updatedGame,
-                owner = activeScryBeforeResolution.resolver
             )
         }
 

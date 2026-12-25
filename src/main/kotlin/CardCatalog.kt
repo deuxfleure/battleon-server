@@ -27,7 +27,7 @@ object CardCatalog {
         // cartes starter
         // =====================================================
         Card(CardId.AGILE, 4, 4,CardFaction.BEAST, purchaseLimit = null,false,false,false,false),
-        Card(CardId.ARAIGNEEGEANTE, 3, 5,CardFaction.BEAST, purchaseLimit = null,false,false,true,false),
+        Card(CardId.ARAIGNEEGEANTE, 4, 5,CardFaction.BEAST, purchaseLimit = null,false,false,true,false),
         Card(CardId.BULLDOZER, 6, 6,CardFaction.BEAST, purchaseLimit = null,false,false,false,false),
         Card(CardId.CHAMANE, 3, 3,CardFaction.BEAST, purchaseLimit = null,false,false,false,false),
         Card(CardId.DURACUIRE, 3, 2,CardFaction.BEAST, purchaseLimit = null,false,false,false,false),
