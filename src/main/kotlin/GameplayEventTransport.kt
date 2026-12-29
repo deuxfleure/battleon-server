@@ -102,7 +102,7 @@ object GameplayEventTransport {
 
     /**
      * Projection explicite : ne jamais sérialiser automatiquement le journal
-     * interne. Les cinq types actuels sont des résultats publics déjà résolus.
+     * interne. Les types exposés ici sont des résultats publics déjà résolus.
      * Les événements futurs contenant des cartes cachées devront être projetés
      * selon le destinataire avant transmission, sans casser les eventId.
      *
@@ -187,6 +187,49 @@ object GameplayEventTransport {
                     })
                 }
             }
+            is GameplayEventPayload.CardsRevealed -> {
+                type = "CARDS_REVEALED"
+                payload = buildJsonObject {
+                    put("cards", buildJsonArray {
+                        resolved.cards.forEach { change ->
+                            add(buildJsonObject {
+                                put("owner", change.owner.name)
+                                putPublicCard("card", change.card)
+                                put("deckCountBefore", change.deckCountBefore)
+                                put("deckCountAfter", change.deckCountAfter)
+                            })
+                        }
+                    })
+                }
+            }
+            is GameplayEventPayload.CardsDiscarded -> {
+                type = "CARDS_DISCARDED"
+                payload = buildJsonObject {
+                    put("cards", buildJsonArray {
+                        resolved.cards.forEach { change ->
+                            add(buildJsonObject {
+                                put("owner", change.owner.name)
+                                putPublicCard("previousCard", change.previousCard)
+                                putPublicCard("discardedCard", change.discardedCard)
+                                put("discardCountBefore", change.discardCountBefore)
+                                put("discardCountAfter", change.discardCountAfter)
+                            })
+                        }
+                    })
+                }
+            }
+            is GameplayEventPayload.DeckReshuffled -> {
+                type = "DECK_RESHUFFLED"
+                payload = buildJsonObject {
+                    put("owner", resolved.owner.name)
+                    put("movedCardCount", resolved.movedCardCount)
+                    put("deckCountBefore", resolved.deckCountBefore)
+                    put("deckCountAfter", resolved.deckCountAfter)
+                    put("discardCountBefore", resolved.discardCountBefore)
+                    put("discardCountAfter", resolved.discardCountAfter)
+                    resolved.previousDiscardTop?.let { putPublicCard("previousDiscardTop", it) }
+                }
+            }
             is GameplayEventPayload.GameFinished -> {
                 type = "GAME_FINISHED"
                 payload = buildJsonObject {
@@ -211,6 +254,15 @@ object GameplayEventTransport {
             type = type,
             payload = payload
         )
+    }
+
+    /** Seulement les champs de présentation déjà publics d'une carte. */
+    private fun JsonObjectBuilder.putPublicCard(key: String, card: Card) {
+        put(key, buildJsonObject {
+            put("id", card.id.name)
+            put("power", card.power)
+            put("cost", card.cost)
+        })
     }
 
     private fun JsonObjectBuilder.putResourceOrigin(origin: ResourceEventOrigin?) {

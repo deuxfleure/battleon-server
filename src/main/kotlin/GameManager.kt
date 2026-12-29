@@ -1063,6 +1063,7 @@ object GameManager {
 
             phaseEnteredAtMillis = now,
             phaseResolutionRequested = false,
+            phaseExecutionStatus = PhaseExecutionStatus.NOT_STARTED,
             phaseDeadlineAtMillis = deadlineAtMillis,
 
             playerAdvanceReady = false,
@@ -2529,15 +2530,231 @@ object GameManager {
     }
 
 
+    /**
+     * Entrée de la phase REVEAL : résoudre les pioches une seule fois,
+     * puis laisser un temps de lecture. La deadline ne déclenche que la
+     * SORTIE de la phase une fois que sa résolution est acquise.
+     * Le résultat est publié sous le verrou de l'action appelante.
+     */
+    private fun resolveRevealPhase(enteringGame: GameState): GameState {
+        if (enteringGame.isFinished ||
+            enteringGame.phase != TurnPhase.REVEAL ||
+            enteringGame.phaseExecutionStatus == PhaseExecutionStatus.RESOLVED
+        ) return enteringGame
+
+        val game = addLog(
+            game = enteringGame,
+            key = "TURN_START",
+            params = mapOf("turn" to enteringGame.turnNumber.toString())
+        )
+
+        var playerDeck = game.playerDeck
+        var opponentDeck = game.opponentDeck
+        var playerDiscard = game.playerDiscard
+        var opponentDiscard = game.opponentDiscard
+
+        // sécurité : si d’anciennes cartes révélées traînent, on les range
+        game.lastPlayerCard?.let { playerDiscard = playerDiscard + it }
+        game.lastOpponentCard?.let { opponentDiscard = opponentDiscard + it }
+
+        var recycleGame = game.copy(
+            playerDeck = playerDeck,
+            opponentDeck = opponentDeck,
+            playerDiscard = playerDiscard,
+            opponentDiscard = opponentDiscard,
+            lastPlayerCard = null,
+            lastOpponentCard = null
+        )
+
+        recycleGame = CardMovementEventManager.recordRevealedDiscards(
+            before = game,
+            after = recycleGame,
+            playerDiscarded = game.lastPlayerCard,
+            opponentDiscarded = game.lastOpponentCard
+        )
+
+        recycleGame = DeckManager.reshuffleBothDiscardsIntoDecksIfNeeded(
+            game = recycleGame
+        )
+        if (recycleGame.isFinished) {
+            // L'appelant enregistre l'état terminal sous son verrou.
+            return recycleGame
+        }
+
+        playerDeck = recycleGame.playerDeck
+        opponentDeck = recycleGame.opponentDeck
+        playerDiscard = recycleGame.playerDiscard
+        opponentDiscard = recycleGame.opponentDiscard
+
+        val playerCard = playerDeck.firstOrNull()
+        val opponentCard = opponentDeck.firstOrNull()
+
+        if (playerCard != null || opponentCard != null) {
+            recycleGame = resolveUniqueOnReveal(
+                game = recycleGame,
+                revealedCards = listOfNotNull(
+                    playerCard,
+                    opponentCard
+                )
+            )
+
+            playerDiscard = recycleGame.playerDiscard
+            opponentDiscard = recycleGame.opponentDiscard
+        }
+
+        // -------------------------------------------------
+        // EFFETS DE PRÉDICTION SUR LA PROCHAINE RÉVÉLATION
+        // Exemple : Le Maître des Carnages
+        // -------------------------------------------------
+        val playerPredictionEffect = game.playerNextRevealPredictionEffect
+        val opponentPredictionEffect = game.opponentNextRevealPredictionEffect
+
+        val playerGetsPredictionBonus =
+            playerCard != null &&
+                    playerPredictionEffect != null &&
+                    playerPredictionEffect.predictedCardName ==
+                    CardEffectManager.normalizePredictionCardId(playerCard.id).name
+
+        val opponentGetsPredictionBonus =
+            opponentCard != null &&
+                    opponentPredictionEffect != null &&
+                    opponentPredictionEffect.predictedCardName ==
+                    CardEffectManager.normalizePredictionCardId(opponentCard.id).name
+
+        val playerPredictionPowerBonus =
+            if (playerGetsPredictionBonus) playerPredictionEffect?.powerBonusOnMatch ?: 0 else 0
+
+        val opponentPredictionPowerBonus =
+            if (opponentGetsPredictionBonus) opponentPredictionEffect?.powerBonusOnMatch ?: 0 else 0
+
+
+        val resolvedGame = if (playerCard == null || opponentCard == null) {
+            recycleGame.copy(
+                playerDeck = playerDeck,
+                opponentDeck = opponentDeck,
+                playerDiscard = playerDiscard,
+                opponentDiscard = opponentDiscard,
+                lastPlayerCard = null,
+                lastOpponentCard = null,
+                playerEffectResolved = false,
+                opponentEffectResolved = false,
+                infoMessage = "Impossible de révéler les cartes"
+            )
+        } else {
+            val revealedGame = recycleGame.copy(
+                playerDeck = playerDeck.drop(1),
+                opponentDeck = opponentDeck.drop(1),
+                playerDiscard = playerDiscard,
+                opponentDiscard = opponentDiscard,
+                lastPlayerCard = playerCard,
+                lastOpponentCard = opponentCard,
+
+                playerEnragePurchasedOptions = emptySet(),
+                opponentEnragePurchasedOptions = emptySet(),
+
+                playerEnrageCombatDamage = 1,
+                opponentEnrageCombatDamage = 1,
+
+                playerDisplayedTurnCard = playerCard,
+                opponentDisplayedTurnCard = opponentCard,
+
+                playerCurrentCardPowerBonus = game.playerNextCardPowerBonus + playerPredictionPowerBonus,
+                opponentCurrentCardPowerBonus = game.opponentNextCardPowerBonus + opponentPredictionPowerBonus,
+
+                playerCurrentCardDamageBonus = game.playerNextCardDamageBonus,
+                opponentCurrentCardDamageBonus = game.opponentNextCardDamageBonus,
+
+                // VENIMEUX — transfert des bonus à la carte révélée
+                playerCurrentCardVenomousBonus = game.playerNextCardVenomousBonus,
+                opponentCurrentCardVenomousBonus = game.opponentNextCardVenomousBonus,
+
+                playerCurrentCardHasBruteBonus = game.playerNextCardHasBrute,
+                opponentCurrentCardHasBruteBonus = game.opponentNextCardHasBrute,
+
+                playerNextCardPowerBonus = 0,
+                opponentNextCardPowerBonus = 0,
+
+                playerNextCardDamageBonus = 0,
+                opponentNextCardDamageBonus = 0,
+
+                // VENIMEUX — bonus consommés lors de la révélation
+                playerNextCardVenomousBonus = 0,
+                opponentNextCardVenomousBonus = 0,
+
+                playerNextCardHasBrute = false,
+                opponentNextCardHasBrute = false,
+
+                // L'effet de prédiction ne dure qu'une seule révélation.
+                // Bonne ou mauvaise prédiction : il disparaît après cette révélation.
+                playerNextRevealPredictionEffect = null,
+                opponentNextRevealPredictionEffect = null,
+
+                playerEffectResolved = false,
+                opponentEffectResolved = false,
+
+                playerAbilitiesBlocked = false,
+                opponentAbilitiesBlocked = false,
+
+                playerCardEffectsBlockedByAmbush = false,
+                opponentCardEffectsBlockedByAmbush = false,
+
+                playerPostCombatSacrificeHandled = false,
+                opponentPostCombatSacrificeHandled = false,
+
+                // VENIMEUX — nouveau combat, nouveaux déclenchements possibles
+                playerPostCombatVenomousHandled = false,
+                opponentPostCombatVenomousHandled = false,
+
+                // POST-COMBAT — nouveaux effets automatiques à résoudre
+                playerPostCombatCardEffectResolved = false,
+                opponentPostCombatCardEffectResolved = false,
+
+                playerPostCombatEffectProgress = null,
+                opponentPostCombatEffectProgress = null,
+
+                postCombatResolutionOrder = null,
+
+                playerDiscardReplacementCardId = null,
+                opponentDiscardReplacementCardId = null,
+
+                combatResult = CombatResult(),
+                combatCancelledByDodge = false
+            )
+
+            CardMovementEventManager.recordReveal(
+                before = recycleGame,
+                after = revealedGame
+            )
+        }
+
+        // Le délai de lecture commence APRÈS la pioche/mélange.
+        // En cas de pioche impossible, ne pas avancer vers les effets ;
+        // l'ancien comportement de tentative est conservé, sans boucle rapide.
+        val presentedGame = resolvedGame.copy(
+            phaseExecutionStatus = if (playerCard != null && opponentCard != null) {
+                PhaseExecutionStatus.RESOLVED
+            } else PhaseExecutionStatus.NOT_STARTED,
+            phaseDeadlineAtMillis = PhaseManager.deadlineFrom(
+                nowMillis = System.currentTimeMillis(),
+                durationMillis = PhaseManager.displayDurationMillis(TurnPhase.REVEAL)
+            )
+        )
+
+        debugPower(presentedGame, "REVEAL")
+        return presentedGame
+    }
+
     private fun advancePastAmbushWindow(game: GameState): GameState {
         if (game.isFinished) return game
         val clearedGame = clearAmbushWindowState(game)
 
         return when (game.phase) {
             TurnPhase.AMBUSH_BEFORE_REVEAL -> {
-                enterPhase(
-                    game = clearedGame,
-                    phase = TurnPhase.REVEAL
+                resolveRevealPhase(
+                    enterPhase(
+                        game = clearedGame,
+                        phase = TurnPhase.REVEAL
+                    )
                 )
             }
 
@@ -4314,185 +4531,16 @@ object GameManager {
             // REVEAL
             // -------------------------------------------------
             TurnPhase.REVEAL -> {
-
-                game = addLog(
-                    game = game,
-                    key = "TURN_START",
-                    params = mapOf("turn" to game.turnNumber.toString())
-                )
-
-                var playerDeck = game.playerDeck
-                var opponentDeck = game.opponentDeck
-                var playerDiscard = game.playerDiscard
-                var opponentDiscard = game.opponentDiscard
-
-                // sécurité : si d’anciennes cartes révélées traînent, on les range
-                game.lastPlayerCard?.let { playerDiscard = playerDiscard + it }
-                game.lastOpponentCard?.let { opponentDiscard = opponentDiscard + it }
-
-                var recycleGame = game.copy(
-                    playerDeck = playerDeck,
-                    opponentDeck = opponentDeck,
-                    playerDiscard = playerDiscard,
-                    opponentDiscard = opponentDiscard,
-                    lastPlayerCard = null,
-                    lastOpponentCard = null
-                )
-
-                recycleGame = DeckManager.reshuffleBothDiscardsIntoDecksIfNeeded(
-                    game = recycleGame
-                )
-                if (recycleGame.isFinished) {
-                    storeGameState(gameId, recycleGame)
-                    return@withGameLock recycleGame
-                }
-
-                playerDeck = recycleGame.playerDeck
-                opponentDeck = recycleGame.opponentDeck
-                playerDiscard = recycleGame.playerDiscard
-                opponentDiscard = recycleGame.opponentDiscard
-
-                val playerCard = playerDeck.firstOrNull()
-                val opponentCard = opponentDeck.firstOrNull()
-
-                if (playerCard != null || opponentCard != null) {
-                    recycleGame = resolveUniqueOnReveal(
-                        game = recycleGame,
-                        revealedCards = listOfNotNull(
-                            playerCard,
-                            opponentCard
-                        )
-                    )
-
-                    playerDiscard = recycleGame.playerDiscard
-                    opponentDiscard = recycleGame.opponentDiscard
-                }
-
-                // -------------------------------------------------
-                // EFFETS DE PRÉDICTION SUR LA PROCHAINE RÉVÉLATION
-                // Exemple : Le Maître des Carnages
-                // -------------------------------------------------
-                val playerPredictionEffect = game.playerNextRevealPredictionEffect
-                val opponentPredictionEffect = game.opponentNextRevealPredictionEffect
-
-                val playerGetsPredictionBonus =
-                    playerCard != null &&
-                            playerPredictionEffect != null &&
-                            playerPredictionEffect.predictedCardName ==
-                            CardEffectManager.normalizePredictionCardId(playerCard.id).name
-
-                val opponentGetsPredictionBonus =
-                    opponentCard != null &&
-                            opponentPredictionEffect != null &&
-                            opponentPredictionEffect.predictedCardName ==
-                            CardEffectManager.normalizePredictionCardId(opponentCard.id).name
-
-                val playerPredictionPowerBonus =
-                    if (playerGetsPredictionBonus) playerPredictionEffect?.powerBonusOnMatch ?: 0 else 0
-
-                val opponentPredictionPowerBonus =
-                    if (opponentGetsPredictionBonus) opponentPredictionEffect?.powerBonusOnMatch ?: 0 else 0
-
-
-                updatedGame = if (playerCard == null || opponentCard == null) {
-                    recycleGame.copy(
-                        playerDeck = playerDeck,
-                        opponentDeck = opponentDeck,
-                        playerDiscard = playerDiscard,
-                        opponentDiscard = opponentDiscard,
-                        lastPlayerCard = null,
-                        lastOpponentCard = null,
-                        playerEffectResolved = false,
-                        opponentEffectResolved = false,
-                        infoMessage = "Impossible de révéler les cartes"
-                    )
-                } else {
+                updatedGame = if (game.phaseExecutionStatus == PhaseExecutionStatus.RESOLVED) {
+                    // Les cartes sont déjà visibles : fin de leur temps de lecture.
                     enterPhase(
-                        game = recycleGame.copy(
-                            playerDeck = playerDeck.drop(1),
-                            opponentDeck = opponentDeck.drop(1),
-                            playerDiscard = playerDiscard,
-                            opponentDiscard = opponentDiscard,
-                            lastPlayerCard = playerCard,
-                            lastOpponentCard = opponentCard,
-
-                            playerEnragePurchasedOptions = emptySet(),
-                            opponentEnragePurchasedOptions = emptySet(),
-
-                            playerEnrageCombatDamage = 1,
-                            opponentEnrageCombatDamage = 1,
-
-                            playerDisplayedTurnCard = playerCard,
-                            opponentDisplayedTurnCard = opponentCard,
-
-                            playerCurrentCardPowerBonus = game.playerNextCardPowerBonus + playerPredictionPowerBonus,
-                            opponentCurrentCardPowerBonus = game.opponentNextCardPowerBonus + opponentPredictionPowerBonus,
-
-                            playerCurrentCardDamageBonus = game.playerNextCardDamageBonus,
-                            opponentCurrentCardDamageBonus = game.opponentNextCardDamageBonus,
-
-                            // VENIMEUX — transfert des bonus à la carte révélée
-                            playerCurrentCardVenomousBonus = game.playerNextCardVenomousBonus,
-                            opponentCurrentCardVenomousBonus = game.opponentNextCardVenomousBonus,
-
-                            playerCurrentCardHasBruteBonus = game.playerNextCardHasBrute,
-                            opponentCurrentCardHasBruteBonus = game.opponentNextCardHasBrute,
-
-                            playerNextCardPowerBonus = 0,
-                            opponentNextCardPowerBonus = 0,
-
-                            playerNextCardDamageBonus = 0,
-                            opponentNextCardDamageBonus = 0,
-
-                            // VENIMEUX — bonus consommés lors de la révélation
-                            playerNextCardVenomousBonus = 0,
-                            opponentNextCardVenomousBonus = 0,
-
-                            playerNextCardHasBrute = false,
-                            opponentNextCardHasBrute = false,
-
-                            // L'effet de prédiction ne dure qu'une seule révélation.
-                            // Bonne ou mauvaise prédiction : il disparaît après cette révélation.
-                            playerNextRevealPredictionEffect = null,
-                            opponentNextRevealPredictionEffect = null,
-
-                            playerEffectResolved = false,
-                            opponentEffectResolved = false,
-
-                            playerAbilitiesBlocked = false,
-                            opponentAbilitiesBlocked = false,
-
-                            playerCardEffectsBlockedByAmbush = false,
-                            opponentCardEffectsBlockedByAmbush = false,
-
-                            playerPostCombatSacrificeHandled = false,
-                            opponentPostCombatSacrificeHandled = false,
-
-                            // VENIMEUX — nouveau combat, nouveaux déclenchements possibles
-                            playerPostCombatVenomousHandled = false,
-                            opponentPostCombatVenomousHandled = false,
-
-                            // POST-COMBAT — nouveaux effets automatiques à résoudre
-                            playerPostCombatCardEffectResolved = false,
-                            opponentPostCombatCardEffectResolved = false,
-
-                            playerPostCombatEffectProgress = null,
-                            opponentPostCombatEffectProgress = null,
-
-                            postCombatResolutionOrder = null,
-
-                            playerDiscardReplacementCardId = null,
-                            opponentDiscardReplacementCardId = null,
-
-                            combatResult = CombatResult(),
-                            combatCancelledByDodge = false,
-
-                            ),
+                        game = game,
                         phase = TurnPhase.AMBUSH_BEFORE_EFFECTS
                     )
+                } else {
+                    // Reprise défensive d'une révélation non encore résolue.
+                    resolveRevealPhase(game)
                 }
-
-                debugPower(updatedGame, "REVEAL")
             }
 
             // -------------------------------------------------
@@ -5144,22 +5192,29 @@ object GameManager {
 
                     // ESQUIVE : aucun combat n'a eu lieu.
                     // Les deux cartes vont directement à la défausse.
+                    val discardedGame = game.copy(
+                        playerDiscard = game.playerDiscard +
+                                listOfNotNull(game.lastPlayerCard),
+
+                        opponentDiscard = game.opponentDiscard +
+                                listOfNotNull(game.lastOpponentCard),
+
+                        lastPlayerCard = null,
+                        lastOpponentCard = null,
+
+                        combatCancelledByDodge = false,
+
+                        delayedEffects = game.delayedEffects.filter {
+                            it.timing != DelayedEffectTiming.END_TURN
+                        }
+                    )
+
                     updatedGame = enterPhase(
-                        game = game.copy(
-                            playerDiscard = game.playerDiscard +
-                                    listOfNotNull(game.lastPlayerCard),
-
-                            opponentDiscard = game.opponentDiscard +
-                                    listOfNotNull(game.lastOpponentCard),
-
-                            lastPlayerCard = null,
-                            lastOpponentCard = null,
-
-                            combatCancelledByDodge = false,
-
-                            delayedEffects = game.delayedEffects.filter {
-                                it.timing != DelayedEffectTiming.END_TURN
-                            }
+                        game = CardMovementEventManager.recordRevealedDiscards(
+                            before = game,
+                            after = discardedGame,
+                            playerDiscarded = game.lastPlayerCard,
+                            opponentDiscarded = game.lastOpponentCard
                         ),
                         phase = TurnPhase.AMBUSH_BEFORE_SHOP
                     )
@@ -5181,23 +5236,30 @@ object GameManager {
                         } ?: card
                     }
 
+                    val discardedGame = game.copy(
+                        playerDiscard = game.playerDiscard +
+                                listOfNotNull(playerCardToDiscard),
+
+                        opponentDiscard = game.opponentDiscard +
+                                listOfNotNull(opponentCardToDiscard),
+
+                        lastPlayerCard = null,
+                        lastOpponentCard = null,
+
+                        playerDiscardReplacementCardId = null,
+                        opponentDiscardReplacementCardId = null,
+
+                        delayedEffects = game.delayedEffects.filter {
+                            it.timing != DelayedEffectTiming.END_TURN
+                        }
+                    )
+
                     updatedGame = enterPhase(
-                        game = game.copy(
-                            playerDiscard = game.playerDiscard +
-                                    listOfNotNull(playerCardToDiscard),
-
-                            opponentDiscard = game.opponentDiscard +
-                                    listOfNotNull(opponentCardToDiscard),
-
-                            lastPlayerCard = null,
-                            lastOpponentCard = null,
-
-                            playerDiscardReplacementCardId = null,
-                            opponentDiscardReplacementCardId = null,
-
-                            delayedEffects = game.delayedEffects.filter {
-                                it.timing != DelayedEffectTiming.END_TURN
-                            }
+                        game = CardMovementEventManager.recordRevealedDiscards(
+                            before = game,
+                            after = discardedGame,
+                            playerDiscarded = playerCardToDiscard,
+                            opponentDiscarded = opponentCardToDiscard
                         ),
                         phase = TurnPhase.AMBUSH_BEFORE_SHOP
                     )

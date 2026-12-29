@@ -14,6 +14,9 @@ object PhaseManager {
     // Durée d'affichage d'une phase déjà résolue.
     const val PHASE_DISPLAY_MILLIS = 1_500L
 
+    // Temps de lecture des cartes, à compter de la révélation effective.
+    const val REVEAL_DISPLAY_MILLIS = 2_000L
+
     // Fenêtre tactique avec au moins une action disponible.
     const val TACTICAL_WINDOW_MILLIS = 2_000L
 
@@ -43,15 +46,14 @@ object PhaseManager {
     /**
      * Durée d'affichage des phases automatiques.
      *
-     * Attention : cette durée ne retarde PAS
-     * l'exécution des effets. Elle permet seulement
-     * au client de présenter leur résultat.
+     * Pour REVEAL, cette durée commence après la résolution effective.
+     * Le cycle des autres phases reste inchangé.
      */
     fun displayDurationMillis(phase: TurnPhase): Long {
         return when (phase) {
             TurnPhase.COMBAT_CLEANUP -> 0L
+            TurnPhase.REVEAL -> REVEAL_DISPLAY_MILLIS
 
-            TurnPhase.REVEAL,
             TurnPhase.EFFECTS,
             TurnPhase.COMBAT,
             TurnPhase.POST_COMBAT,

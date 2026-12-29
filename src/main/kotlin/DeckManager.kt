@@ -87,8 +87,16 @@ object DeckManager {
         // Le déplacement des cartes et le retrait de Maladie font
         // partie du mélange : ils doivent être acquis même si son
         // gain d'or termine immédiatement la partie.
+        // L'événement de déplacement précède le retrait de Maladie
+        // et le gain d'or (qui peut mettre immédiatement fin à la partie).
+        val eventGame = CardMovementEventManager.recordReshuffle(
+            before = game,
+            after = reshuffledGame,
+            owner = target
+        )
+
         val curedGame = TokenManager.onDiscardReshuffledIntoDeck(
-            game = reshuffledGame,
+            game = eventGame,
             target = target
         )
 

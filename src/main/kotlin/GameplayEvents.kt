@@ -61,6 +61,23 @@ enum class VictoryCondition {
     ALTERNATIVE
 }
 
+@Serializable
+data class RevealedCardChange(
+    val owner: ChoiceOwner,
+    val card: Card,
+    val deckCountBefore: Int,
+    val deckCountAfter: Int
+)
+
+@Serializable
+data class RevealedDiscardChange(
+    val owner: ChoiceOwner,
+    val previousCard: Card,
+    val discardedCard: Card,
+    val discardCountBefore: Int,
+    val discardCountAfter: Int
+)
+
 /**
  * Les événements décrivent le résultat réel d'une action, pas une demande
  * d'animation. Ajouter un nouveau type ne change pas les types existants.
@@ -120,6 +137,33 @@ sealed class GameplayEventPayload {
         val actualAmount: Int,
         val changes: List<GoldChange>,
         val origin: ResourceEventOrigin? = null
+    ) : GameplayEventPayload()
+
+    /** Une révélation normale est simultanée pour les deux camps. */
+    @Serializable
+    @SerialName("CARDS_REVEALED")
+    data class CardsRevealed(
+        val cards: List<RevealedCardChange>
+    ) : GameplayEventPayload()
+
+    /** Défausse effective des cartes qui étaient au centre. */
+    @Serializable
+    @SerialName("CARDS_DISCARDED")
+    data class CardsDiscarded(
+        val cards: List<RevealedDiscardChange>
+    ) : GameplayEventPayload()
+
+    /** Aucun ordre de la nouvelle pioche n'est enregistré ni transmis. */
+    @Serializable
+    @SerialName("DECK_RESHUFFLED")
+    data class DeckReshuffled(
+        val owner: ChoiceOwner,
+        val movedCardCount: Int,
+        val deckCountBefore: Int,
+        val deckCountAfter: Int,
+        val discardCountBefore: Int,
+        val discardCountAfter: Int,
+        val previousDiscardTop: Card? = null
     ) : GameplayEventPayload()
 
     @Serializable
