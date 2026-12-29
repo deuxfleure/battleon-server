@@ -277,5 +277,8 @@ data class GameStateResponse(
     // =====================================================
 
     val logEntries: List<GameLogEntry>,
-    val infoMessage: String? = null
+    val infoMessage: String? = null,
+
+    // Transport optionnel des événements résolus (curseur du client).
+    val gameplayEventBatch: GameplayEventBatchResponse? = null
 )

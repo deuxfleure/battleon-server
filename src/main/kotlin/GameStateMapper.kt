@@ -8,7 +8,8 @@ object GameStateMapper {
 
     fun toResponse(
         game: GameState,
-        userId: Int
+        userId: Int,
+        eventCursor: GameplayEventCursor? = null
     ): GameStateResponse {
 
         val owner = when (userId) {
@@ -290,7 +291,10 @@ object GameStateMapper {
             // =============================================
 
             logEntries = state.logEntries,
-            infoMessage = null
+            infoMessage = null,
+            gameplayEventBatch = eventCursor?.let {
+                GameplayEventTransport.toBatch(state, it)
+            }
         )
     }
 

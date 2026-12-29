@@ -53,6 +53,20 @@ private suspend fun ApplicationCall.getAuthorizedGame(
     return game
 }
 
+/**
+ * Toutes les réponses d'état de duel passent par ce point. Les clients
+ * existants n'envoient pas de curseur et conservent le comportement actuel.
+ */
+private suspend fun ApplicationCall.respondDuelState(
+    game: GameState,
+    userId: Int
+) {
+    val cursor = GameplayEventTransport.parseCursor(
+        request.headers[GameplayEventTransport.CURSOR_HEADER]
+    )
+    respond(GameStateMapper.toResponse(game, userId, eventCursor = cursor))
+}
+
 fun Application.configureRouting() {
     routing {
         get("/") {
@@ -576,7 +590,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(GameStateMapper.toResponse(gameState, userId))
+                call.respondDuelState(gameState, userId)
             }
 
 
@@ -621,7 +635,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(GameStateMapper.toResponse(gameState, userId))
+                call.respondDuelState(gameState, userId)
             }
 
             post("/duel/solo/start") {
@@ -696,7 +710,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(GameStateMapper.toResponse(gameState, userId))
+                call.respondDuelState(gameState, userId)
             }
 
             get("/duel/{gameId}/state") {
@@ -726,7 +740,7 @@ fun Application.configureRouting() {
                     MatchmakingManager.clearMatchedGameForGame(checkedGameState)
                 }
 
-                call.respond(GameStateMapper.toResponse(checkedGameState, userId))
+                call.respondDuelState(checkedGameState, userId)
             }
 
             post("/duel/{gameId}/advance") {
@@ -767,7 +781,7 @@ fun Application.configureRouting() {
                     MatchmakingManager.clearMatchedGameForGame(updatedGame)
                 }
 
-                call.respond(GameStateMapper.toResponse(updatedGame, userId))
+                call.respondDuelState(updatedGame, userId)
             }
 
 
@@ -808,7 +822,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(GameStateMapper.toResponse(updatedGame, userId))
+                call.respondDuelState(updatedGame, userId)
             }
 
             post("/duel/{gameId}/ambush/discard/{cardId}/activate") {
@@ -873,7 +887,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(GameStateMapper.toResponse(updatedGame, userId))
+                call.respondDuelState(updatedGame, userId)
             }
 
             post("/duel/{gameId}/ambush/token/{tokenId}/activate") {
@@ -927,7 +941,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(GameStateMapper.toResponse(updatedGame, userId))
+                call.respondDuelState(updatedGame, userId)
             }
 
             post("/duel/{gameId}/ambush/rune/{runeId}/activate") {
@@ -978,7 +992,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(GameStateMapper.toResponse(updatedGame, userId))
+                call.respondDuelState(updatedGame, userId)
             }
 
             post("/duel/{gameId}/ambush/tactical/{index}/activate") {
@@ -1029,7 +1043,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(GameStateMapper.toResponse(updatedGame, userId))
+                call.respondDuelState(updatedGame, userId)
             }
 
             post("/duel/{gameId}/ambush/action/open") {
@@ -1078,7 +1092,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(GameStateMapper.toResponse(updatedGame, userId))
+                call.respondDuelState(updatedGame, userId)
             }
 
             post("/duel/{gameId}/ambush/pass") {
@@ -1119,7 +1133,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(GameStateMapper.toResponse(updatedGame, userId))
+                call.respondDuelState(updatedGame, userId)
             }
 
             post("/duel/{gameId}/shop/buy/{cardId}") {
@@ -1197,9 +1211,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(
-                    GameStateMapper.toResponse(updatedGame, userId)
-                )
+                call.respondDuelState(updatedGame, userId)
             }
 
             post("/duel/{gameId}/shop/pass") {
@@ -1245,9 +1257,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(
-                    GameStateMapper.toResponse(updatedGame, userId)
-                )
+                call.respondDuelState(updatedGame, userId)
             }
 
             post("/duel/{gameId}/forfeit") {
@@ -1283,7 +1293,7 @@ fun Application.configureRouting() {
                     MatchmakingManager.clearMatchedGameForGame(updatedGame)
                 }
 
-                call.respond(GameStateMapper.toResponse(updatedGame, userId))
+                call.respondDuelState(updatedGame, userId)
             }
 
             post("/duel/{gameId}/heartbeat") {
@@ -1315,7 +1325,7 @@ fun Application.configureRouting() {
                     return@post
                 }
 
-                call.respond(GameStateMapper.toResponse(updatedGame, userId))
+                call.respondDuelState(updatedGame, userId)
             }
         }
     }
