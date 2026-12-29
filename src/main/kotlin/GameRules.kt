@@ -2,7 +2,8 @@ package com.battleon
 
 data class GameOutcome(
     val isFinished: Boolean,
-    val result: String? = null
+    val result: String? = null,
+    val victoryCondition: VictoryCondition? = null
 )
 
 fun evaluateGameResult(
@@ -14,32 +15,38 @@ fun evaluateGameResult(
     return when {
         opponentHp <= 0 -> GameOutcome(
             isFinished = true,
-            result = "WIN"
+            result = "WIN",
+            victoryCondition = VictoryCondition.HP_DEPLETED
         )
 
         playerHp <= 0 -> GameOutcome(
             isFinished = true,
-            result = "LOSS"
+            result = "LOSS",
+            victoryCondition = VictoryCondition.HP_DEPLETED
         )
 
         playerGold >= 50 -> GameOutcome(
             isFinished = true,
-            result = "WIN"
+            result = "WIN",
+            victoryCondition = VictoryCondition.GOLD_TARGET
         )
 
         opponentGold >= 50 -> GameOutcome(
             isFinished = true,
-            result = "LOSS"
+            result = "LOSS",
+            victoryCondition = VictoryCondition.GOLD_TARGET
         )
 
         playerHp >= 40 -> GameOutcome(
             isFinished = true,
-            result = "WIN"
+            result = "WIN",
+            victoryCondition = VictoryCondition.HP_TARGET
         )
 
         opponentHp >= 40 -> GameOutcome(
             isFinished = true,
-            result = "LOSS"
+            result = "LOSS",
+            victoryCondition = VictoryCondition.HP_TARGET
         )
 
         else -> GameOutcome(

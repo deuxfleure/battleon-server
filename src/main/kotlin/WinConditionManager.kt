@@ -44,6 +44,7 @@ object WinConditionManager {
         return finishNaturally(
             game = game,
             result = requireNotNull(outcome.result),
+            victoryCondition = requireNotNull(outcome.victoryCondition),
             nowMillis = nowMillis
         )
     }
@@ -55,7 +56,8 @@ object WinConditionManager {
     fun declareVictory(
         game: GameState,
         winner: ChoiceOwner,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        alternativeConditionId: String? = null
     ): GameState {
         if (game.isFinished) return game
 
@@ -64,13 +66,21 @@ object WinConditionManager {
             ChoiceOwner.OPPONENT -> "LOSS"
         }
 
-        return finishNaturally(game, result, nowMillis)
+        return finishNaturally(
+            game = game,
+            result = result,
+            victoryCondition = VictoryCondition.ALTERNATIVE,
+            nowMillis = nowMillis,
+            alternativeConditionId = alternativeConditionId
+        )
     }
 
     private fun finishNaturally(
         game: GameState,
         result: String,
-        nowMillis: Long
+        victoryCondition: VictoryCondition,
+        nowMillis: Long,
+        alternativeConditionId: String? = null
     ): GameState {
         if (game.isFinished) return game
 
@@ -78,7 +88,7 @@ object WinConditionManager {
             "INVALID_NATURAL_GAME_RESULT"
         }
 
-        return game.copy(
+        val finishedGame = game.copy(
             isFinished = true,
             result = result,
             resultStatus = GameResultStatus.PENDING,
@@ -121,6 +131,12 @@ object WinConditionManager {
             opponentPendingShopPurchaseSlotIndex = null,
             playerPassedShop = true,
             opponentPassedShop = true
+        )
+
+        return GameplayEventManager.recordFinished(
+            game = finishedGame,
+            victoryCondition = victoryCondition,
+            alternativeConditionId = alternativeConditionId
         )
     }
 }

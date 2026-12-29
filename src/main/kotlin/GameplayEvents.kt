@@ -1,0 +1,138 @@
+package com.battleon
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * Enveloppe commune de tous les événements de gameplay résolus.
+ *
+ * eventId est strictement croissant au sein d'une partie. Il ne dépend
+ * ni de l'heure ni du nombre de requêtes / changements de phase.
+ * Le couple (gameId, eventId) identifie un événement côté consommateur.
+ */
+@Serializable
+data class GameplayEvent(
+    val eventId: Long,
+    val turnNumber: Int,
+    val phase: TurnPhase,
+    val payload: GameplayEventPayload
+)
+
+@Serializable
+enum class GoldEventKind {
+    GAIN,
+    LOSS,
+    SPEND,
+    TRANSFER
+}
+
+@Serializable
+enum class ResourceEventSourceKind {
+    CARD,
+    RUNE,
+    RESHUFFLE,
+    SHOP
+}
+
+/**
+ * Facultatif : ne pas attribuer une origine non connue à un événement.
+ * Les dégâts ont déjà leur propre DamageOrigin dans DamageRequest.
+ */
+@Serializable
+data class ResourceEventOrigin(
+    val kind: ResourceEventSourceKind,
+    val owner: ChoiceOwner? = null,
+    val cardId: CardId? = null,
+    val runeId: String? = null
+)
+
+@Serializable
+data class GoldChange(
+    val owner: ChoiceOwner,
+    val goldBefore: Int,
+    val goldAfter: Int
+)
+
+@Serializable
+enum class VictoryCondition {
+    HP_DEPLETED,
+    GOLD_TARGET,
+    HP_TARGET,
+    ALTERNATIVE
+}
+
+/**
+ * Les événements décrivent le résultat réel d'une action, pas une demande
+ * d'animation. Ajouter un nouveau type ne change pas les types existants.
+ */
+@Serializable
+sealed class GameplayEventPayload {
+
+    @Serializable
+    @SerialName("DAMAGE_RESOLVED")
+    data class DamageResolved(
+        val request: DamageRequest,
+        val isHpPayment: Boolean,
+        val hpBefore: Int,
+        val hpAfter: Int,
+        val actualDamage: Int,
+        val blockedDamage: Int,
+        val overkillDamage: Int,
+        val blockingProtections: List<HpLossProtection>
+    ) : GameplayEventPayload()
+
+    @Serializable
+    @SerialName("HEAL_RESOLVED")
+    data class HealResolved(
+        val target: ChoiceOwner,
+        val requestedAmount: Int,
+        val hpBefore: Int,
+        val hpAfter: Int,
+        val actualHealing: Int,
+        val blockedByTokenId: String? = null,
+        val origin: ResourceEventOrigin? = null
+    ) : GameplayEventPayload()
+
+    /**
+     * Activation du Paladin, y compris lorsqu'il n'y a rien à restituer.
+     * La restitution n'est pas un soin et n'est pas bloquée par Maladie.
+     */
+    @Serializable
+    @SerialName("PALADIN_PROTECTION_ACTIVATED")
+    data class PaladinProtectionActivated(
+        val owner: ChoiceOwner,
+        val hpBefore: Int,
+        val hpAfter: Int,
+        val hpRestored: Int,
+        val turnLossBefore: Int,
+        val turnLossAfter: Int
+    ) : GameplayEventPayload()
+
+    /**
+     * Un transfert est UN événement contenant les deux variations.
+     * Il n'existe jamais d'état intermédiaire débité mais non crédité.
+     */
+    @Serializable
+    @SerialName("GOLD_RESOLVED")
+    data class GoldResolved(
+        val kind: GoldEventKind,
+        val requestedAmount: Int,
+        val actualAmount: Int,
+        val changes: List<GoldChange>,
+        val origin: ResourceEventOrigin? = null
+    ) : GameplayEventPayload()
+
+    @Serializable
+    @SerialName("GAME_FINISHED")
+    data class GameFinished(
+        val result: String,
+        val winner: ChoiceOwner?,
+        val endReason: GameEndReason?,
+        val victoryCondition: VictoryCondition? = null,
+        val alternativeConditionId: String? = null,
+        val playerHp: Int,
+        val opponentHp: Int,
+        val playerGold: Int,
+        val opponentGold: Int
+    ) : GameplayEventPayload()
+}

@@ -252,15 +252,35 @@ object DamageManager {
         val actualLoss = minOf(afterProtection, hpBefore)
         val overkill = afterProtection - actualLoss
         val hpAfter = hpBefore - actualLoss
+        val blockingProtections = if (blocked > 0) protections else emptyList()
 
-        // Une protection ou une demande de 0 PV peut ne provoquer
-        // aucune variation de PV. Le résultat décrit quand même
-        // les dégâts bloqués afin de préparer les futures animations.
-        val updatedGame = if (actualLoss == 0) {
+        // Un combat de valeur zéro (Trappeur, etc.) reste un événement.
+        // Une option de paiement à 0 PV, en revanche, ne produit pas
+        // de fausse animation de dégâts. Les dégâts bloqués sont conservés.
+        val eventGame = if (request.amount > 0 || request.type == DamageType.COMBAT) {
+            GameplayEventManager.record(
+                game = game,
+                payload = GameplayEventPayload.DamageResolved(
+                    request = request,
+                    isHpPayment = isHpPayment,
+                    hpBefore = hpBefore,
+                    hpAfter = hpAfter,
+                    actualDamage = actualLoss,
+                    blockedDamage = blocked,
+                    overkillDamage = overkill,
+                    blockingProtections = blockingProtections
+                )
+            )
+        } else {
             game
+        }
+
+        // L'événement doit précéder la finalisation éventuelle de la partie.
+        val updatedGame = if (actualLoss == 0) {
+            eventGame
         } else {
             val trackedGame = withHpLoss(
-                game = game,
+                game = eventGame,
                 owner = target,
                 amount = Math.addExact(lostPreviously, actualLoss)
             )
@@ -287,7 +307,7 @@ object DamageManager {
             hpAfter = hpAfter,
             blockedDamage = blocked,
             overkillDamage = overkill,
-            blockingProtections = if (blocked > 0) protections else emptyList()
+            blockingProtections = blockingProtections
         )
     }
 
@@ -322,22 +342,34 @@ object DamageManager {
             amount = lost - restored
         )
 
+        val hpBefore = ResourceManager.hp(trackedGame, owner)
+        val newHp = Math.addExact(hpBefore, restored)
+        val eventGame = GameplayEventManager.record(
+            game = trackedGame,
+            payload = GameplayEventPayload.PaladinProtectionActivated(
+                owner = owner,
+                hpBefore = hpBefore,
+                hpAfter = newHp,
+                hpRestored = restored,
+                turnLossBefore = lost,
+                turnLossAfter = lost - restored
+            )
+        )
+
         // Restituer les PV déjà perdus indépendamment de Maladie.
         // La modification effective des PV passe néanmoins par le même
         // contrôle des conditions de victoire que toutes les ressources.
         val restoredGame = if (restored == 0) {
-            trackedGame
+            eventGame
         } else {
-            val newHp = Math.addExact(ResourceManager.hp(trackedGame, owner), restored)
-
             when (owner) {
                 ChoiceOwner.PLAYER -> ResourceManager.commitResolvedResources(
-                    game = trackedGame,
+                    game = eventGame,
                     playerHp = newHp
                 )
 
                 ChoiceOwner.OPPONENT -> ResourceManager.commitResolvedResources(
-                    game = trackedGame,
+                    game = eventGame,
                     opponentHp = newHp
                 )
             }

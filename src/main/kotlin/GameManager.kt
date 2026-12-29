@@ -2175,7 +2175,12 @@ object GameManager {
                 ResourceManager.gainGold(
                     game = discardedGame,
                     target = owner,
-                    amount = 1
+                    amount = 1,
+                    origin = ResourceEventOrigin(
+                        kind = ResourceEventSourceKind.CARD,
+                        owner = owner,
+                        cardId = CardId.MUSICIEN
+                    )
                 )
             }
 
@@ -2363,6 +2368,11 @@ object GameManager {
         owner: ChoiceOwner,
         rune: SoloRuneDefinition
     ): GameState {
+        val origin = ResourceEventOrigin(
+            kind = ResourceEventSourceKind.RUNE,
+            owner = owner,
+            runeId = rune.id
+        )
         return when (rune.effectType) {
 
             SoloRuneEffectType.CURRENT_CARD_POWER_BONUS -> {
@@ -2383,7 +2393,8 @@ object GameManager {
                 val gameWithGold = ResourceManager.gainGold(
                     game = game,
                     target = owner,
-                    amount = 1
+                    amount = 1,
+                    origin = origin
                 )
                 if (gameWithGold.isFinished) return gameWithGold
 
@@ -2402,7 +2413,8 @@ object GameManager {
                 ResourceManager.gainGold(
                     game = game,
                     target = owner,
-                    amount = rune.value
+                    amount = rune.value,
+                    origin = origin
                 )
             }
 
@@ -2419,10 +2431,11 @@ object GameManager {
             }
 
             SoloRuneEffectType.HEAL -> {
-                TokenManager.heal(
+                ResourceManager.heal(
                     game = game,
                     target = owner,
-                    amount = rune.value
+                    amount = rune.value,
+                    origin = origin
                 )
             }
 
@@ -2450,7 +2463,8 @@ object GameManager {
                 val gameAfterGoldLoss = ResourceManager.loseGold(
                     game = game,
                     target = target,
-                    amount = 1
+                    amount = 1,
+                    origin = origin
                 )
                 if (gameAfterGoldLoss.isFinished) return gameAfterGoldLoss
 
@@ -2677,9 +2691,14 @@ object GameManager {
             infoMessage = "Victoire par forfait : adversaire déconnecté."
         )
 
-        storeGameState(gameId, finishedGame)
+        val eventGame = GameplayEventManager.recordFinished(
+            game = finishedGame,
+            phase = game.phase
+        )
 
-        finishedGame
+        storeGameState(gameId, eventGame)
+
+        eventGame
     }
 
     private fun isAiControlledOpponent(game: GameState): Boolean {
@@ -3657,7 +3676,12 @@ object GameManager {
         val paidPurchase = ResourceManager.spendGold(
             game = purchaseWithConsumedAmbush,
             owner = owner,
-            amount = effectiveCost
+            amount = effectiveCost,
+            origin = ResourceEventOrigin(
+                kind = ResourceEventSourceKind.SHOP,
+                owner = owner,
+                cardId = entry.card.id
+            )
         ) ?: return game
 
         if (paidPurchase.isFinished) return paidPurchase
@@ -4988,7 +5012,12 @@ object GameManager {
                             resolvedGame = ResourceManager.heal(
                                 game = resolvedGame,
                                 target = winner,
-                                amount = actualCombatDamage
+                                amount = actualCombatDamage,
+                                origin = ResourceEventOrigin(
+                                    kind = ResourceEventSourceKind.CARD,
+                                    owner = winner,
+                                    cardId = CardId.ROI
+                                )
                             )
 
                             if (resolvedGame.isFinished) {
@@ -5639,8 +5668,13 @@ object GameManager {
             infoMessage = "Partie terminée par abandon"
         )
 
-        storeGameState(gameId, finishedGame)
+        val eventGame = GameplayEventManager.recordFinished(
+            game = finishedGame,
+            phase = game.phase
+        )
 
-        finishedGame
+        storeGameState(gameId, eventGame)
+
+        eventGame
     }
 }

@@ -95,7 +95,11 @@ object DeckManager {
         return ResourceManager.gainGold(
             game = curedGame,
             target = target,
-            amount = 1
+            amount = 1,
+            origin = ResourceEventOrigin(
+                kind = ResourceEventSourceKind.RESHUFFLE,
+                owner = target
+            )
         )
     }
 }

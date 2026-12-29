@@ -28,23 +28,39 @@ object ResourceManager {
     fun heal(
         game: GameState,
         target: ChoiceOwner,
-        amount: Int
+        amount: Int,
+        origin: ResourceEventOrigin? = null
     ): GameState {
         if (game.isFinished || amount <= 0) return game
 
-        if (TokenManager.hasToken(game, target, TokenManager.TokenIds.DISEASE)) {
+        val hpBefore = hp(game, target)
+        val blocked = TokenManager.hasToken(game, target, TokenManager.TokenIds.DISEASE)
+        val newHp = if (blocked) hpBefore else Math.addExact(hpBefore, amount)
+
+        val eventGame = GameplayEventManager.record(
+            game = game,
+            payload = GameplayEventPayload.HealResolved(
+                target = target,
+                requestedAmount = amount,
+                hpBefore = hpBefore,
+                hpAfter = newHp,
+                actualHealing = newHp - hpBefore,
+                blockedByTokenId = if (blocked) TokenManager.TokenIds.DISEASE else null,
+                origin = origin
+            )
+        )
+
+        if (blocked) {
             return GameLogManager.healBlocked(
-                game = game,
+                game = eventGame,
                 owner = target,
                 amount = amount,
                 tokenId = TokenManager.TokenIds.DISEASE
             )
         }
 
-        val newHp = Math.addExact(hp(game, target), amount)
-
         val loggedGame = GameLogManager.heal(
-            game = game,
+            game = eventGame,
             owner = target,
             amount = amount
         )
@@ -64,12 +80,20 @@ object ResourceManager {
     fun gainGold(
         game: GameState,
         target: ChoiceOwner,
-        amount: Int
+        amount: Int,
+        origin: ResourceEventOrigin? = null
     ): GameState {
         require(amount >= 0) { "NEGATIVE_GOLD_GAIN" }
         if (game.isFinished || amount == 0) return game
 
-        return setGold(game, target, Math.addExact(gold(game, target), amount))
+        return resolveGoldChange(
+            game = game,
+            target = target,
+            newGold = Math.addExact(gold(game, target), amount),
+            requestedAmount = amount,
+            kind = GoldEventKind.GAIN,
+            origin = origin
+        )
     }
 
     /**
@@ -78,20 +102,24 @@ object ResourceManager {
     fun loseGold(
         game: GameState,
         target: ChoiceOwner,
-        amount: Int
+        amount: Int,
+        origin: ResourceEventOrigin? = null
     ): GameState {
         require(amount >= 0) { "NEGATIVE_GOLD_LOSS" }
         if (game.isFinished || amount == 0) return game
 
         val newGold = (gold(game, target) - amount).coerceAtLeast(0)
-        return setGold(game, target, newGold)
+        return resolveGoldChange(
+            game = game,
+            target = target,
+            newGold = newGold,
+            requestedAmount = amount,
+            kind = GoldEventKind.LOSS,
+            origin = origin
+        )
     }
 
-    fun canSpendGold(
-        game: GameState,
-        owner: ChoiceOwner,
-        amount: Int
-    ): Boolean {
+    fun canSpendGold(game: GameState, owner: ChoiceOwner, amount: Int): Boolean {
         return !game.isFinished && amount >= 0 && gold(game, owner) >= amount
     }
 
@@ -99,18 +127,26 @@ object ResourceManager {
      * Coût volontaire : paiement intégral ou refus.
      * null = paiement impossible. L'appelant ne doit alors pas
      * accorder la carte achetée ni l'effet payé.
-     *
      * Pour un achat, valider l'intégralité de l'action avant
      * de modifier la taverne et les ressources.
      */
     fun spendGold(
         game: GameState,
         owner: ChoiceOwner,
-        amount: Int
+        amount: Int,
+        origin: ResourceEventOrigin? = null
     ): GameState? {
         if (!canSpendGold(game, owner, amount)) return null
+        if (amount == 0) return game
 
-        return setGold(game, owner, gold(game, owner) - amount)
+        return resolveGoldChange(
+            game = game,
+            target = owner,
+            newGold = gold(game, owner) - amount,
+            requestedAmount = amount,
+            kind = GoldEventKind.SPEND,
+            origin = origin
+        )
     }
 
     /**
@@ -121,38 +157,74 @@ object ResourceManager {
         game: GameState,
         from: ChoiceOwner,
         to: ChoiceOwner,
-        amount: Int
+        amount: Int,
+        origin: ResourceEventOrigin? = null
     ): GameState {
         require(amount >= 0) { "NEGATIVE_GOLD_TRANSFER" }
         if (game.isFinished || amount == 0 || from == to) return game
 
-        val transferred = minOf(amount, gold(game, from))
+        val fromBefore = gold(game, from)
+        val toBefore = gold(game, to)
+        val transferred = minOf(amount, fromBefore)
         if (transferred <= 0) return game
+        val remaining = fromBefore - transferred
+        val received = Math.addExact(toBefore, transferred)
 
-        val remaining = gold(game, from) - transferred
-        val received = Math.addExact(gold(game, to), transferred)
+        val eventGame = GameplayEventManager.record(
+            game = game,
+            payload = GameplayEventPayload.GoldResolved(
+                kind = GoldEventKind.TRANSFER,
+                requestedAmount = amount,
+                actualAmount = transferred,
+                changes = listOf(
+                    GoldChange(from, fromBefore, remaining),
+                    GoldChange(to, toBefore, received)
+                ),
+                origin = origin
+            )
+        )
 
         return when (from) {
             ChoiceOwner.PLAYER -> commitResolvedResources(
-                game = game,
+                game = eventGame,
                 playerGold = remaining,
                 opponentGold = received
             )
             ChoiceOwner.OPPONENT -> commitResolvedResources(
-                game = game,
+                game = eventGame,
                 playerGold = received,
                 opponentGold = remaining
             )
         }
     }
 
-    private fun setGold(
+    private fun resolveGoldChange(
         game: GameState,
         target: ChoiceOwner,
-        newGold: Int
-    ): GameState = when (target) {
-        ChoiceOwner.PLAYER -> commitResolvedResources(game, playerGold = newGold)
-        ChoiceOwner.OPPONENT -> commitResolvedResources(game, opponentGold = newGold)
+        newGold: Int,
+        requestedAmount: Int,
+        kind: GoldEventKind,
+        origin: ResourceEventOrigin?
+    ): GameState {
+        val before = gold(game, target)
+        // Un coût gratuit ou une perte nulle n'est pas un mouvement d'or.
+        if (before == newGold) return game
+
+        val eventGame = GameplayEventManager.record(
+            game = game,
+            payload = GameplayEventPayload.GoldResolved(
+                kind = kind,
+                requestedAmount = requestedAmount,
+                actualAmount = kotlin.math.abs(newGold - before),
+                changes = listOf(GoldChange(target, before, newGold)),
+                origin = origin
+            )
+        )
+
+        return when (target) {
+            ChoiceOwner.PLAYER -> commitResolvedResources(eventGame, playerGold = newGold)
+            ChoiceOwner.OPPONENT -> commitResolvedResources(eventGame, opponentGold = newGold)
+        }
     }
 
     /**
