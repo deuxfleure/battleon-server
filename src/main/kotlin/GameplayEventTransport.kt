@@ -240,6 +240,48 @@ object GameplayEventTransport {
                     put("isRecruitment", resolved.isRecruitment)
                 }
             }
+            is GameplayEventPayload.RevealedCardMoved -> {
+                type = "REVEALED_CARD_MOVED"
+                payload = buildJsonObject {
+                    put("owner", resolved.owner.name)
+                    putPublicCard("card", resolved.card)
+                    put("destination", resolved.destination.name)
+                    put("destinationCountBefore", resolved.destinationCountBefore)
+                    put("destinationCountAfter", resolved.destinationCountAfter)
+                    if (resolved.destination == RevealedMoveDestination.TACTICAL_ZONE) {
+                        resolved.previousDestinationTop?.let { putPublicCard("previousDestinationTop", it) }
+                        resolved.entryType?.let { put("entryType", it.name) }
+                    }
+                }
+            }
+            is GameplayEventPayload.TacticalCardsDiscarded -> {
+                type = "TACTICAL_CARDS_DISCARDED"
+                payload = buildJsonObject {
+                    put("changes", buildJsonArray {
+                        resolved.changes.forEach { change ->
+                            add(buildJsonObject {
+                                put("owner", change.owner.name)
+                                put("cards", buildJsonArray {
+                                    change.cards.forEach { tactical ->
+                                        add(buildJsonObject {
+                                            putPublicCard("card", tactical.card)
+                                            put("entryType", tactical.entryType.name)
+                                        })
+                                    }
+                                })
+                                put("tacticalCountBefore", change.tacticalCountBefore)
+                                put("tacticalCountAfter", change.tacticalCountAfter)
+                                change.tacticalTopBefore?.let { putPublicCard("tacticalTopBefore", it) }
+                                change.tacticalTopAfter?.let { putPublicCard("tacticalTopAfter", it) }
+                                put("discardCountBefore", change.discardCountBefore)
+                                put("discardCountAfter", change.discardCountAfter)
+                                change.discardTopBefore?.let { putPublicCard("discardTopBefore", it) }
+                                change.discardTopAfter?.let { putPublicCard("discardTopAfter", it) }
+                            })
+                        }
+                    })
+                }
+            }
             is GameplayEventPayload.CardDestroyed -> {
                 type = "CARD_DESTROYED"
                 payload = buildJsonObject {

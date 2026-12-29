@@ -2098,6 +2098,15 @@ object GameManager {
 
         val tacticalCard = tacticalCards[tacticalCardIndex]
 
+        fun recordReturn(discardedGame: GameState, additionalDiscard: List<Card> = emptyList()): GameState =
+            CardMovementEventManager.recordTacticalReturn(
+                before = game,
+                after = discardedGame,
+                owner = owner,
+                indices = listOf(tacticalCardIndex),
+                additionalDiscard = additionalDiscard
+            )
+
         var updatedGame = when (tacticalCard.card.id) {
 
             CardId.MOUCHERON -> {
@@ -2118,7 +2127,7 @@ object GameManager {
                     )
                 }
 
-                discardedGame.copy(
+                recordReturn(discardedGame).copy(
                     pendingChoice = PendingChoice(
                         type = "MOUCHERON_ACTION_CHOICE",
                         cardId = CardId.MOUCHERON.name,
@@ -2174,7 +2183,7 @@ object GameManager {
                 }
 
                 ResourceManager.gainGold(
-                    game = discardedGame,
+                    game = recordReturn(discardedGame),
                     target = owner,
                     amount = 1,
                     origin = ResourceEventOrigin(
@@ -2188,7 +2197,7 @@ object GameManager {
             CardId.REINEARAIGNEE -> {
                 val spiderEgg = CardCatalog.getCard(CardId.OEUFDARAIGNEE)
 
-                when (owner) {
+                val discardedGame = when (owner) {
                     ChoiceOwner.PLAYER -> {
                         game.copy(
                             playerAmbush =
@@ -2217,6 +2226,7 @@ object GameManager {
                         )
                     }
                 }
+                recordReturn(discardedGame, listOf(spiderEgg))
             }
 
             CardId.PALADIN -> {
@@ -2239,13 +2249,13 @@ object GameManager {
                 }
 
                 DamageManager.activatePaladinProtection(
-                    game = discardedGame,
+                    game = recordReturn(discardedGame),
                     owner = owner
                 ).game
             }
 
             CardId.PERFIDE -> {
-                when (owner) {
+                val discardedGame = when (owner) {
                     ChoiceOwner.PLAYER -> {
                         game.copy(
                             opponentCurrentCardPowerBonus =
@@ -2280,10 +2290,11 @@ object GameManager {
                         )
                     }
                 }
+                recordReturn(discardedGame)
             }
 
             CardId.FORCETRANQUILLE -> {
-                when (owner) {
+                val discardedGame = when (owner) {
                     ChoiceOwner.PLAYER -> {
                         game.copy(
                             playerCurrentCardPowerBonus =
@@ -2318,6 +2329,7 @@ object GameManager {
                         )
                     }
                 }
+                recordReturn(discardedGame)
             }
 
             CardId.TRAPPEUR -> {
@@ -2589,14 +2601,18 @@ object GameManager {
         val playerCard = playerDeck.firstOrNull()
         val opponentCard = opponentDeck.firstOrNull()
 
+        val beforeUnique = recycleGame
+        var uniqueResolution: UniqueRevealResolution? = null
         if (playerCard != null || opponentCard != null) {
-            recycleGame = resolveUniqueOnReveal(
+            val resolvedUnique = resolveUniqueOnReveal(
                 game = recycleGame,
                 revealedCards = listOfNotNull(
                     playerCard,
                     opponentCard
                 )
             )
+            uniqueResolution = resolvedUnique
+            recycleGame = resolvedUnique.game
 
             playerDiscard = recycleGame.playerDiscard
             opponentDiscard = recycleGame.opponentDiscard
@@ -2727,10 +2743,22 @@ object GameManager {
             )
         }
 
+        // UNIQUE reste résolu exactement au même moment côté moteur.
+        // Pour la présentation, montrer d'abord la carte qui déclenche
+        // le retour tactique, puis le déplacement qu'elle provoque.
+        val withUniqueEvents = uniqueResolution?.let { unique ->
+            CardMovementEventManager.recordTacticalReturns(
+                before = beforeUnique,
+                after = resolvedGame,
+                playerIndices = unique.playerIndices,
+                opponentIndices = unique.opponentIndices
+            )
+        } ?: resolvedGame
+
         // Le délai de lecture commence APRÈS la pioche/mélange.
         // En cas de pioche impossible, ne pas avancer vers les effets ;
         // l'ancien comportement de tentative est conservé, sans boucle rapide.
-        val presentedGame = resolvedGame.copy(
+        val presentedGame = withUniqueEvents.copy(
             phaseExecutionStatus = if (playerCard != null && opponentCard != null) {
                 PhaseExecutionStatus.RESOLVED
             } else PhaseExecutionStatus.NOT_STARTED,
@@ -3228,7 +3256,7 @@ object GameManager {
             it.card.id == opponentConsumedCardId
         }
 
-        return game.copy(
+        val discardedGame = game.copy(
             playerAmbush = game.playerAmbush.filterNot {
                 it.card.id == playerConsumedCardId
             },
@@ -3237,6 +3265,12 @@ object GameManager {
             },
             playerDiscard = game.playerDiscard + playerConsumedCards.map { it.card },
             opponentDiscard = game.opponentDiscard + opponentConsumedCards.map { it.card }
+        )
+        return CardMovementEventManager.recordTacticalReturns(
+            before = game,
+            after = discardedGame,
+            playerIndices = game.playerAmbush.indices.filter { game.playerAmbush[it].card.id == playerConsumedCardId },
+            opponentIndices = game.opponentAmbush.indices.filter { game.opponentAmbush[it].card.id == opponentConsumedCardId }
         )
     }
 
@@ -3337,17 +3371,23 @@ object GameManager {
         )
     }
 
+    private data class UniqueRevealResolution(
+        val game: GameState,
+        val playerIndices: List<Int> = emptyList(),
+        val opponentIndices: List<Int> = emptyList()
+    )
+
     private fun resolveUniqueOnReveal(
         game: GameState,
         revealedCards: List<Card>
-    ): GameState {
+    ): UniqueRevealResolution {
         val uniqueRevealedCardIds = revealedCards
             .filter { it.isUnique }
             .map { it.id }
             .toSet()
 
         if (uniqueRevealedCardIds.isEmpty()) {
-            return game
+            return UniqueRevealResolution(game)
         }
 
         val playerCardsToDiscard = game.playerAmbush
@@ -3366,7 +3406,7 @@ object GameManager {
                 tacticalCard.card
             }
 
-        return game.copy(
+        val discardedGame = game.copy(
             playerAmbush = game.playerAmbush.filterNot { tacticalCard ->
                 tacticalCard.card.id in uniqueRevealedCardIds
             },
@@ -3377,6 +3417,11 @@ object GameManager {
 
             playerDiscard = game.playerDiscard + playerCardsToDiscard,
             opponentDiscard = game.opponentDiscard + opponentCardsToDiscard
+        )
+        return UniqueRevealResolution(
+            game = discardedGame,
+            playerIndices = game.playerAmbush.indices.filter { game.playerAmbush[it].card.id in uniqueRevealedCardIds },
+            opponentIndices = game.opponentAmbush.indices.filter { game.opponentAmbush[it].card.id in uniqueRevealedCardIds }
         )
     }
 

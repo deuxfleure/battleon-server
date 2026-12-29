@@ -440,18 +440,38 @@ object TokenManager {
         return when (poisonedOwner) {
             ChoiceOwner.PLAYER -> {
                 val sournoises = game.opponentAmbush.filter(::isSournoiseInAmbush)
-                if (sournoises.isEmpty()) game else game.copy(
-                    opponentAmbush = game.opponentAmbush.filterNot(::isSournoiseInAmbush),
-                    opponentDiscard = game.opponentDiscard + sournoises.map { it.card }
-                )
+                if (sournoises.isEmpty()) game else {
+                    val discardedGame = game.copy(
+                        opponentAmbush = game.opponentAmbush.filterNot(::isSournoiseInAmbush),
+                        opponentDiscard = game.opponentDiscard + sournoises.map { it.card }
+                    )
+                    CardMovementEventManager.recordTacticalReturn(
+                        before = game,
+                        after = discardedGame,
+                        owner = ChoiceOwner.OPPONENT,
+                        indices = game.opponentAmbush.indices.filter {
+                            isSournoiseInAmbush(game.opponentAmbush[it])
+                        }
+                    )
+                }
             }
 
             ChoiceOwner.OPPONENT -> {
                 val sournoises = game.playerAmbush.filter(::isSournoiseInAmbush)
-                if (sournoises.isEmpty()) game else game.copy(
-                    playerAmbush = game.playerAmbush.filterNot(::isSournoiseInAmbush),
-                    playerDiscard = game.playerDiscard + sournoises.map { it.card }
-                )
+                if (sournoises.isEmpty()) game else {
+                    val discardedGame = game.copy(
+                        playerAmbush = game.playerAmbush.filterNot(::isSournoiseInAmbush),
+                        playerDiscard = game.playerDiscard + sournoises.map { it.card }
+                    )
+                    CardMovementEventManager.recordTacticalReturn(
+                        before = game,
+                        after = discardedGame,
+                        owner = ChoiceOwner.PLAYER,
+                        indices = game.playerAmbush.indices.filter {
+                            isSournoiseInAmbush(game.playerAmbush[it])
+                        }
+                    )
+                }
             }
         }
     }

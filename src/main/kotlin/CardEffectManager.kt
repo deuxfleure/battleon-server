@@ -2168,9 +2168,15 @@ object CardEffectManager {
                         game
                     }
 
+                    val movedGame = CardMovementEventManager.recordRevealedReturnToDeck(
+                        before = game,
+                        after = updatedGame,
+                        owner = if (ownerIsPlayer) ChoiceOwner.OPPONENT else ChoiceOwner.PLAYER
+                    )
+
                     val advancedGame =
                         PostCombatEffectResolver.advanceEffectProgress(
-                            game = updatedGame,
+                            game = movedGame,
                             owner = pendingChoice.owner
                         )
 
@@ -2521,7 +2527,7 @@ object CardEffectManager {
                     } else {
                         val trapper = ownerAmbush[trapperIndex].card
 
-                        if (ownerIsPlayer) {
+                        val discardedGame = if (ownerIsPlayer) {
                             game.copy(
                                 playerAmbush = game.playerAmbush.filterIndexed { index, _ ->
                                     index != trapperIndex
@@ -2548,6 +2554,12 @@ object CardEffectManager {
                                 infoMessage = null
                             )
                         }
+                        CardMovementEventManager.recordTacticalReturn(
+                            before = game,
+                            after = discardedGame,
+                            owner = pendingChoice.owner,
+                            indices = listOf(trapperIndex)
+                        )
                     }
                 }
             }
@@ -2594,7 +2606,7 @@ object CardEffectManager {
                             val targetCard = targetAmbush[targetIndex].card
                             val trapperCard = trapperAmbush[trapperIndex].card
 
-                            if (ownerIsPlayer) {
+                            val discardedGame = if (ownerIsPlayer) {
                                 game.copy(
                                     opponentAmbush = game.opponentAmbush.filterIndexed { index, _ ->
                                         index != targetIndex
@@ -2625,6 +2637,12 @@ object CardEffectManager {
                                     infoMessage = null
                                 )
                             }
+                            CardMovementEventManager.recordTacticalReturns(
+                                before = game,
+                                after = discardedGame,
+                                playerIndices = listOf(if (ownerIsPlayer) trapperIndex else targetIndex),
+                                opponentIndices = listOf(if (ownerIsPlayer) targetIndex else trapperIndex)
+                            )
                         }
                     }
                 }
@@ -2666,7 +2684,7 @@ object CardEffectManager {
                             } else {
                                 val selectedCard = targetAmbush[index].card
 
-                                if (targetIsPlayer) {
+                                val discardedGame = if (targetIsPlayer) {
                                     game.copy(
                                         playerAmbush = game.playerAmbush.filterIndexed { i, _ ->
                                             i != index
@@ -2685,6 +2703,12 @@ object CardEffectManager {
                                         infoMessage = null
                                     )
                                 }
+                                CardMovementEventManager.recordTacticalReturn(
+                                    before = game,
+                                    after = discardedGame,
+                                    owner = if (targetIsPlayer) ChoiceOwner.PLAYER else ChoiceOwner.OPPONENT,
+                                    indices = listOf(index)
+                                )
                             }
                         }
 

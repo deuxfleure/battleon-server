@@ -334,7 +334,7 @@ object PostCombatEffectResolver {
             entryType = entryType
         )
 
-        return when (owner) {
+        val movedGame = when (owner) {
             ChoiceOwner.PLAYER -> game.copy(
                 playerAmbush = game.playerAmbush + tacticalCard,
                 lastPlayerCard = null,
@@ -347,6 +347,12 @@ object PostCombatEffectResolver {
                 opponentDisplayedTurnCard = null
             )
         }
+        return CardMovementEventManager.recordTacticalPlacement(
+            before = game,
+            after = movedGame,
+            owner = owner,
+            tacticalCard = tacticalCard
+        )
     }
 
     private fun resolveBadGenieSelfDestruction(

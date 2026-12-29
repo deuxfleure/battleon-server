@@ -86,6 +86,23 @@ data class RevealedDiscardChange(
     val discardCountAfter: Int
 )
 
+@Serializable
+enum class RevealedMoveDestination { TACTICAL_ZONE, DECK }
+
+@Serializable
+data class TacticalDiscardChange(
+    val owner: ChoiceOwner,
+    val cards: List<TacticalCard>,
+    val tacticalCountBefore: Int,
+    val tacticalCountAfter: Int,
+    val tacticalTopBefore: Card?,
+    val tacticalTopAfter: Card?,
+    val discardCountBefore: Int,
+    val discardCountAfter: Int,
+    val discardTopBefore: Card?,
+    val discardTopAfter: Card?
+)
+
 /**
  * Les événements décrivent le résultat réel d'une action, pas une demande
  * d'animation. Ajouter un nouveau type ne change pas les types existants.
@@ -178,6 +195,26 @@ sealed class GameplayEventPayload {
         val discardCountAfter: Int,
         val previousDiscardTop: Card? = null,
         val isRecruitment: Boolean = false
+    ) : GameplayEventPayload()
+
+    /** Sortie effective du centre vers la zone tactique ou le dessus de pioche. */
+    @Serializable
+    @SerialName("REVEALED_CARD_MOVED")
+    data class RevealedCardMoved(
+        val owner: ChoiceOwner,
+        val card: Card,
+        val destination: RevealedMoveDestination,
+        val destinationCountBefore: Int,
+        val destinationCountAfter: Int,
+        val previousDestinationTop: Card? = null,
+        val entryType: TacticalEntryType? = null
+    ) : GameplayEventPayload()
+
+    /** Retours effectifs de cartes tactiques, pour un ou deux camps. */
+    @Serializable
+    @SerialName("TACTICAL_CARDS_DISCARDED")
+    data class TacticalCardsDiscarded(
+        val changes: List<TacticalDiscardChange>
     ) : GameplayEventPayload()
 
     /**

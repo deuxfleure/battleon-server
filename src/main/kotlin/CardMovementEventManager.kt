@@ -142,6 +142,135 @@ object CardMovementEventManager {
         )
     }
 
+    /** Placement d'une carte révélée en Embuscade ou Préparation. */
+    fun recordTacticalPlacement(
+        before: GameState,
+        after: GameState,
+        owner: ChoiceOwner,
+        tacticalCard: TacticalCard
+    ): GameState {
+        val isPlayer = owner == ChoiceOwner.PLAYER
+        val oldCenter = if (isPlayer) before.lastPlayerCard else before.lastOpponentCard
+        val newCenter = if (isPlayer) after.lastPlayerCard else after.lastOpponentCard
+        val oldTactical = if (isPlayer) before.playerAmbush else before.opponentAmbush
+        val newTactical = if (isPlayer) after.playerAmbush else after.opponentAmbush
+        if (oldCenter != tacticalCard.card || newCenter != null ||
+            oldTactical + tacticalCard != newTactical
+        ) return after
+
+        return GameplayEventManager.record(
+            game = after,
+            payload = GameplayEventPayload.RevealedCardMoved(
+                owner = owner,
+                card = tacticalCard.card,
+                destination = RevealedMoveDestination.TACTICAL_ZONE,
+                destinationCountBefore = oldTactical.size,
+                destinationCountAfter = newTactical.size,
+                previousDestinationTop = oldTactical.lastOrNull()?.card,
+                entryType = tacticalCard.entryType
+            )
+        )
+    }
+
+    /** Retour d'une carte déjà publique sur la pioche, sans révéler les autres. */
+    fun recordRevealedReturnToDeck(
+        before: GameState,
+        after: GameState,
+        owner: ChoiceOwner
+    ): GameState {
+        val isPlayer = owner == ChoiceOwner.PLAYER
+        val card = (if (isPlayer) before.lastPlayerCard else before.lastOpponentCard)
+            ?: return after
+        val newCenter = if (isPlayer) after.lastPlayerCard else after.lastOpponentCard
+        val oldDeck = if (isPlayer) before.playerDeck else before.opponentDeck
+        val newDeck = if (isPlayer) after.playerDeck else after.opponentDeck
+        if (newCenter != null || listOf(card) + oldDeck != newDeck) return after
+
+        return GameplayEventManager.record(
+            game = after,
+            payload = GameplayEventPayload.RevealedCardMoved(
+                owner = owner,
+                card = card,
+                destination = RevealedMoveDestination.DECK,
+                destinationCountBefore = oldDeck.size,
+                destinationCountAfter = newDeck.size
+            )
+        )
+    }
+
+    /** Raccourci pour une défausse tactique ne concernant qu'un camp. */
+    fun recordTacticalReturn(
+        before: GameState,
+        after: GameState,
+        owner: ChoiceOwner,
+        indices: List<Int>,
+        additionalDiscard: List<Card> = emptyList()
+    ): GameState = recordTacticalReturns(
+        before = before,
+        after = after,
+        playerIndices = if (owner == ChoiceOwner.PLAYER) indices else emptyList(),
+        opponentIndices = if (owner == ChoiceOwner.OPPONENT) indices else emptyList(),
+        additionalPlayerDiscard = if (owner == ChoiceOwner.PLAYER) additionalDiscard else emptyList(),
+        additionalOpponentDiscard = if (owner == ChoiceOwner.OPPONENT) additionalDiscard else emptyList()
+    )
+
+    /**
+     * Enregistre exactement les occurrences retirées par leurs indices.
+     * Une carte créée en même temps (ex. Œuf de la Reine Araignée) n'est
+     * pas présentée comme une carte provenant de l'embuscade.
+     */
+    fun recordTacticalReturns(
+        before: GameState,
+        after: GameState,
+        playerIndices: List<Int> = emptyList(),
+        opponentIndices: List<Int> = emptyList(),
+        additionalPlayerDiscard: List<Card> = emptyList(),
+        additionalOpponentDiscard: List<Card> = emptyList()
+    ): GameState {
+        fun change(
+            owner: ChoiceOwner,
+            indices: List<Int>,
+            additionalDiscard: List<Card>
+        ): TacticalDiscardChange? {
+            if (indices.isEmpty()) return null
+            val isPlayer = owner == ChoiceOwner.PLAYER
+            val oldTactical = if (isPlayer) before.playerAmbush else before.opponentAmbush
+            val newTactical = if (isPlayer) after.playerAmbush else after.opponentAmbush
+            val oldDiscard = if (isPlayer) before.playerDiscard else before.opponentDiscard
+            val newDiscard = if (isPlayer) after.playerDiscard else after.opponentDiscard
+            val indexSet = indices.toSet()
+            if (indexSet.size != indices.size || indices.any { it !in oldTactical.indices }) return null
+
+            val cards = indices.map { oldTactical[it] }
+            if (oldTactical.filterIndexed { i, _ -> i !in indexSet } != newTactical ||
+                oldDiscard + cards.map { it.card } + additionalDiscard != newDiscard
+            ) return null
+
+            return TacticalDiscardChange(
+                owner = owner,
+                cards = cards,
+                tacticalCountBefore = oldTactical.size,
+                tacticalCountAfter = newTactical.size,
+                tacticalTopBefore = oldTactical.lastOrNull()?.card,
+                tacticalTopAfter = newTactical.lastOrNull()?.card,
+                discardCountBefore = oldDiscard.size,
+                discardCountAfter = newDiscard.size,
+                discardTopBefore = oldDiscard.lastOrNull(),
+                discardTopAfter = newDiscard.lastOrNull()
+            )
+        }
+
+        val changes = listOfNotNull(
+            change(ChoiceOwner.PLAYER, playerIndices, additionalPlayerDiscard),
+            change(ChoiceOwner.OPPONENT, opponentIndices, additionalOpponentDiscard)
+        )
+        if (changes.isEmpty()) return after
+        return GameplayEventManager.record(
+            game = after,
+            payload = GameplayEventPayload.TacticalCardsDiscarded(changes)
+        )
+    }
+
     /** Le nombre de cartes et l'ancien dessus de défausse sont publics. */
     fun recordReshuffle(
         before: GameState,
