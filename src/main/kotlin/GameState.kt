@@ -576,6 +576,7 @@ data class GameState(
     // 17. JOURNAL DE PARTIE
     // =========================================================
     val logEntries: List<GameLogEntry> = emptyList(),
+    @kotlinx.serialization.Transient
     val gameplayEvents: List<GameplayEvent> = emptyList(),
     val playerEffectivePower: Int = 0,
     val opponentEffectivePower: Int = 0,

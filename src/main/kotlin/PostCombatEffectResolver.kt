@@ -115,7 +115,8 @@ object PostCombatEffectResolver {
                         val healedGame = TokenManager.heal(
                             game = game,
                             target = owner,
-                            amount = 1
+                            amount = 1,
+                            origin = ResourceEventOrigin(ResourceEventSourceKind.CARD, owner, card.id)
                         )
 
                         if (healedGame.isFinished) return healedGame
@@ -462,12 +463,21 @@ object PostCombatEffectResolver {
             updatedGame = updatedGame.copy(playerTiqueHealPending = false)
             val amount = maxOf(0, playerPower - opponentPower)
             if (amount > 0) updatedGame = TokenManager.heal(
-                game = updatedGame, target = ChoiceOwner.PLAYER, amount = amount
+                game = updatedGame,
+                target = ChoiceOwner.PLAYER,
+                amount = amount,
+                origin = ResourceEventOrigin(ResourceEventSourceKind.CARD, ChoiceOwner.PLAYER, CardId.TIQUE)
             )
         }
         if (updatedGame.isFinished) return updatedGame
         val playerCard = updatedGame.lastPlayerCard ?: return updatedGame
         if (updatedGame.playerAbilitiesBlocked) return updatedGame
+
+        val cardOrigin = ResourceEventOrigin(
+            kind = ResourceEventSourceKind.CARD,
+            owner = ChoiceOwner.PLAYER,
+            cardId = playerCard.id
+        )
 
         if (!updatedGame.playerPostCombatCardEffectResolved) {
 
@@ -566,7 +576,8 @@ object PostCombatEffectResolver {
                     updatedGame = ResourceManager.loseGold(
                         game = updatedGame,
                         target = ChoiceOwner.OPPONENT,
-                        amount = 1
+                        amount = 1,
+                        origin = cardOrigin
                     )
                     if (updatedGame.isFinished) return updatedGame
                 }
@@ -633,7 +644,8 @@ object PostCombatEffectResolver {
                 updatedGame = ResourceManager.gainGold(
                     game = updatedGame,
                     target = ChoiceOwner.PLAYER,
-                    amount = 2
+                    amount = 2,
+                    origin = cardOrigin
                 )
                 if (updatedGame.isFinished) return updatedGame
             }
@@ -654,7 +666,8 @@ object PostCombatEffectResolver {
                 updatedGame = ResourceManager.gainGold(
                     game = updatedGame,
                     target = ChoiceOwner.PLAYER,
-                    amount = 2
+                    amount = 2,
+                    origin = cardOrigin
                 )
                 if (updatedGame.isFinished) return updatedGame
             }
@@ -675,7 +688,8 @@ object PostCombatEffectResolver {
                     updatedGame = TokenManager.heal(
                         game = updatedGame,
                         target = ChoiceOwner.PLAYER,
-                        amount = 1
+                        amount = 1,
+                        origin = cardOrigin
                     )
                     if (updatedGame.isFinished) return updatedGame
                 }
@@ -909,12 +923,21 @@ object PostCombatEffectResolver {
             updatedGame = updatedGame.copy(opponentTiqueHealPending = false)
             val amount = maxOf(0, opponentPower - playerPower)
             if (amount > 0) updatedGame = TokenManager.heal(
-                game = updatedGame, target = ChoiceOwner.OPPONENT, amount = amount
+                game = updatedGame,
+                target = ChoiceOwner.OPPONENT,
+                amount = amount,
+                origin = ResourceEventOrigin(ResourceEventSourceKind.CARD, ChoiceOwner.OPPONENT, CardId.TIQUE)
             )
         }
         if (updatedGame.isFinished) return updatedGame
         val opponentCard = updatedGame.lastOpponentCard ?: return updatedGame
         if (updatedGame.opponentAbilitiesBlocked) return updatedGame
+
+        val cardOrigin = ResourceEventOrigin(
+            kind = ResourceEventSourceKind.CARD,
+            owner = ChoiceOwner.OPPONENT,
+            cardId = opponentCard.id
+        )
 
         if (!updatedGame.opponentPostCombatCardEffectResolved) {
 
@@ -986,7 +1009,8 @@ object PostCombatEffectResolver {
                     updatedGame = ResourceManager.loseGold(
                         game = updatedGame,
                         target = ChoiceOwner.PLAYER,
-                        amount = 1
+                        amount = 1,
+                        origin = cardOrigin
                     )
                     if (updatedGame.isFinished) return updatedGame
                 }
@@ -1081,7 +1105,8 @@ object PostCombatEffectResolver {
                 updatedGame = ResourceManager.gainGold(
                     game = updatedGame,
                     target = ChoiceOwner.OPPONENT,
-                    amount = 2
+                    amount = 2,
+                    origin = cardOrigin
                 )
                 if (updatedGame.isFinished) return updatedGame
             }
@@ -1102,7 +1127,8 @@ object PostCombatEffectResolver {
                 updatedGame = ResourceManager.gainGold(
                     game = updatedGame,
                     target = ChoiceOwner.OPPONENT,
-                    amount = 2
+                    amount = 2,
+                    origin = cardOrigin
                 )
                 if (updatedGame.isFinished) return updatedGame
             }
@@ -1124,7 +1150,8 @@ object PostCombatEffectResolver {
                     updatedGame = TokenManager.heal(
                         game = updatedGame,
                         target = ChoiceOwner.OPPONENT,
-                        amount = 1
+                        amount = 1,
+                        origin = cardOrigin
                     )
                     if (updatedGame.isFinished) return updatedGame
                 }

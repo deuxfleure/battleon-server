@@ -336,9 +336,10 @@ object TokenManager {
     fun heal(
         game: GameState,
         target: ChoiceOwner,
-        amount: Int
+        amount: Int,
+        origin: ResourceEventOrigin? = null
     ): GameState {
-        return ResourceManager.heal(game, target, amount)
+        return ResourceManager.heal(game, target, amount, origin)
     }
 
     fun onDiscardReshuffledIntoDeck(

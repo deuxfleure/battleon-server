@@ -974,7 +974,12 @@ object CardEffectManager {
 
         val goldGain = if (ownerHp < opponentHp) 2 else 1
 
-        return ResourceManager.gainGold(game, owner, goldGain)
+        return ResourceManager.gainGold(
+            game = game,
+            target = owner,
+            amount = goldGain,
+            origin = ResourceEventOrigin(ResourceEventSourceKind.CARD, owner, CardId.FIDELE)
+        )
     }
 
     // =========================================================
@@ -1860,6 +1865,12 @@ object CardEffectManager {
         val ownerIsPlayer = actingOwner == ChoiceOwner.PLAYER
         val enemyOwner = if (ownerIsPlayer) ChoiceOwner.OPPONENT else ChoiceOwner.PLAYER
 
+        fun cardOrigin(cardId: CardId) = ResourceEventOrigin(
+            kind = ResourceEventSourceKind.CARD,
+            owner = actingOwner,
+            cardId = cardId
+        )
+
         return when (pendingChoice.type) {
 
             "CANONNIER_DESTROY_CHOICE" -> {
@@ -1975,7 +1986,7 @@ object CardEffectManager {
                             )
                         }
 
-                        ResourceManager.spendGold(createdGame, actingOwner, 1)
+                        ResourceManager.spendGold(createdGame, actingOwner, 1, cardOrigin(CardId.CANONNIER))
                             ?: game.copy(infoMessage = "Or insuffisant")
                     }
 
@@ -2028,7 +2039,8 @@ object CardEffectManager {
                                     infoMessage = null
                                 ),
                                 owner = actingOwner,
-                                amount = 2
+                                amount = 2,
+                                origin = cardOrigin(CardId.CANONNIER)
                             ) ?: return game.copy(infoMessage = "Or insuffisant")
 
                             if (paidGame.isFinished) return paidGame
@@ -2089,7 +2101,8 @@ object CardEffectManager {
                                 TokenManager.heal(
                                     game = flippedGame,
                                     target = pendingChoice.owner,
-                                    amount = 1
+                                    amount = 1,
+                                    origin = cardOrigin(CardId.MOUCHERON)
                                 )
                             } else {
                                 flippedGame
@@ -2268,7 +2281,8 @@ object CardEffectManager {
                                     ResourceManager.spendGold(
                                         game = resolvedGame,
                                         owner = actingOwner,
-                                        amount = destructionCost
+                                        amount = destructionCost,
+                                        origin = cardOrigin(CardId.ONIFLEAUDEGIVRE)
                                     ) ?: game.copy(infoMessage = "Or insuffisant")
                                 }
                             }
@@ -2826,7 +2840,8 @@ object CardEffectManager {
                         val healedGame = TokenManager.heal(
                             game = game,
                             target = pendingChoice.owner,
-                            amount = 1
+                            amount = 1,
+                            origin = cardOrigin(CardId.NOURRICEARAIGNEE)
                         )
                         if (healedGame.isFinished) return healedGame
 
@@ -2862,7 +2877,7 @@ object CardEffectManager {
                                 infoMessage = null
                             )
                         }
-                        ResourceManager.spendGold(createdGame, actingOwner, 2)
+                        ResourceManager.spendGold(createdGame, actingOwner, 2, cardOrigin(CardId.NOURRICEARAIGNEE))
                             ?: game.copy(infoMessage = "Or insuffisant")
                     }
 
@@ -3406,14 +3421,15 @@ object CardEffectManager {
 
                             val rewardedGame = when (pendingChoice.cardId) {
                                 CardId.AGILE.name -> {
-                                    ResourceManager.gainGold(destroyedGame, actingOwner, 2)
+                                    ResourceManager.gainGold(destroyedGame, actingOwner, 2, cardOrigin(CardId.AGILE))
                                 }
 
                                 CardId.SEIGNEURVAMPIRE.name -> {
                                     TokenManager.heal(
                                         game = destroyedGame,
                                         target = pendingChoice.owner,
-                                        amount = 3
+                                        amount = 3,
+                                        origin = cardOrigin(CardId.SEIGNEURVAMPIRE)
                                     )
                                 }
 
@@ -3421,7 +3437,8 @@ object CardEffectManager {
                                     TokenManager.heal(
                                         game = destroyedGame,
                                         target = pendingChoice.owner,
-                                        amount = 1
+                                        amount = 1,
+                                        origin = cardOrigin(CardId.DEVINDELUMIERE)
                                     )
                                 }
 
@@ -3441,12 +3458,13 @@ object CardEffectManager {
                                     TokenManager.heal(
                                         game = destroyedGame,
                                         target = pendingChoice.owner,
-                                        amount = 2
+                                        amount = 2,
+                                        origin = cardOrigin(CardId.OEIL)
                                     )
                                 }
 
                                 CardId.GARDEVAUDOU.name -> {
-                                    ResourceManager.gainGold(destroyedGame, actingOwner, 3)
+                                    ResourceManager.gainGold(destroyedGame, actingOwner, 3, cardOrigin(CardId.GARDEVAUDOU))
                                 }
 
                                 CardId.CONTAGIEUX.name -> {
@@ -3824,7 +3842,8 @@ object CardEffectManager {
                                 val healedGame = TokenManager.heal(
                                     game = destruction.game,
                                     target = pendingChoice.owner,
-                                    amount = healAmount
+                                    amount = healAmount,
+                                    origin = cardOrigin(CardId.ENVOUTEUSE)
                                 )
                                 if (healedGame.isFinished) return healedGame
 
@@ -3959,7 +3978,7 @@ object CardEffectManager {
                 val updatedGame = when {
 
                     choice == "COLLECT" -> {
-                        ResourceManager.gainGold(clearedGame, owner, 1)
+                        ResourceManager.gainGold(clearedGame, owner, 1, cardOrigin(CardId.ENIGME))
                     }
 
                     choice == "BURN" -> {
@@ -4269,7 +4288,8 @@ object CardEffectManager {
                                 val paidGame = ResourceManager.spendGold(
                                     game = withPurchasedOption,
                                     owner = actingOwner,
-                                    amount = cost
+                                    amount = cost,
+                                    origin = cardOrigin(CardId.ENRAGE)
                                 ) ?: return game.copy(infoMessage = "Or insuffisant")
 
                                 if (paidGame.isFinished) return paidGame
@@ -4334,7 +4354,8 @@ object CardEffectManager {
                                         infoMessage = null
                                     ),
                                     owner = actingOwner,
-                                    amount = 1
+                                    amount = 1,
+                                    origin = cardOrigin(CardId.EXPERIENCEDELABORATOIRE)
                                 ) ?: return game.copy(infoMessage = "Or insuffisant")
 
                                 if (updatedGame.isFinished) return updatedGame
@@ -4359,7 +4380,8 @@ object CardEffectManager {
                                         infoMessage = null
                                     ),
                                     owner = actingOwner,
-                                    amount = 1
+                                    amount = 1,
+                                    origin = cardOrigin(CardId.EXPERIENCEDELABORATOIRE)
                                 ) ?: return game.copy(infoMessage = "Or insuffisant")
 
                                 if (updatedGame.isFinished) return updatedGame
@@ -4395,7 +4417,8 @@ object CardEffectManager {
                                         infoMessage = null
                                     ),
                                     owner = actingOwner,
-                                    amount = 2
+                                    amount = 2,
+                                    origin = cardOrigin(CardId.EXPERIENCEDELABORATOIRE)
                                 ) ?: return game.copy(infoMessage = "Or insuffisant")
 
                                 if (updatedGame.isFinished) return updatedGame
@@ -4423,7 +4446,8 @@ object CardEffectManager {
                                         infoMessage = null
                                     ),
                                     owner = actingOwner,
-                                    amount = 2
+                                    amount = 2,
+                                    origin = cardOrigin(CardId.EXPERIENCEDELABORATOIRE)
                                 ) ?: return game.copy(infoMessage = "Or insuffisant")
 
                                 if (updatedGame.isFinished) return updatedGame

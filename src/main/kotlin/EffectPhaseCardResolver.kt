@@ -17,6 +17,12 @@ object EffectPhaseCardResolver {
             game.lastOpponentCard
         } ?: return game
 
+        val origin = ResourceEventOrigin(
+            kind = ResourceEventSourceKind.CARD,
+            owner = owner,
+            cardId = currentCard.id
+        )
+
         return when (currentCard.id) {
 
             CardId.AGILE -> {
@@ -46,7 +52,7 @@ object EffectPhaseCardResolver {
 
             CardId.COLLECTOR_RECYCLE -> {
 
-                val gameWithGold = ResourceManager.gainGold(game, owner, 1)
+                val gameWithGold = ResourceManager.gainGold(game, owner, 1, origin)
                 if (gameWithGold.isFinished) return gameWithGold
 
                 gameWithGold.copy(
@@ -64,7 +70,7 @@ object EffectPhaseCardResolver {
             CardId.ECUMEDESMERS,
             CardId.DUC -> {
                 val goldGain = if (currentCard.id == CardId.DUC) 2 else 1
-                ResourceManager.gainGold(game.copy(infoMessage = null), owner, goldGain)
+                ResourceManager.gainGold(game.copy(infoMessage = null), owner, goldGain, origin)
             }
 
             CardId.PYROMANCIEN,
@@ -167,7 +173,8 @@ object EffectPhaseCardResolver {
                 val healedGame = TokenManager.heal(
                     game = game,
                     target = owner,
-                    amount = 1
+                    amount = 1,
+                    origin = origin
                 )
 
                 if (healedGame.isFinished) return healedGame
@@ -212,7 +219,8 @@ object EffectPhaseCardResolver {
                 TokenManager.heal(
                     game = game,
                     target = owner,
-                    amount = 1
+                    amount = 1,
+                    origin = origin
                 )
             }
 
@@ -297,7 +305,7 @@ object EffectPhaseCardResolver {
                 }
 
                 val updatedGame = if (hasLessHp) {
-                    ResourceManager.gainGold(game, owner, 1)
+                    ResourceManager.gainGold(game, owner, 1, origin)
                 } else {
                     game
                 }
@@ -348,7 +356,7 @@ object EffectPhaseCardResolver {
             }
 
             CardId.REVENDEUR -> {
-                val gameWithGold = ResourceManager.gainGold(game, owner, 1)
+                val gameWithGold = ResourceManager.gainGold(game, owner, 1, origin)
                 if (gameWithGold.isFinished) return gameWithGold
 
                 CardEffectManager.startScry(
@@ -457,7 +465,7 @@ object EffectPhaseCardResolver {
             }
 
             CardId.TISSEURDEMENSONGES -> {
-                ResourceManager.gainGold(game, owner, 1)
+                ResourceManager.gainGold(game, owner, 1, origin)
             }
 
             CardId.VISIONPERCANTE -> {
