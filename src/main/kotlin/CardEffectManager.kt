@@ -297,8 +297,16 @@ object CardEffectManager {
                 )
             }
 
+            val loggedScry = CardMovementEventManager.recordDiscardArrival(
+                before = game,
+                after = gameAfterCurrentScry,
+                owner = scryState.target,
+                source = DiscardArrivalSource.SCRY,
+                cards = scryState.cardsToDiscard
+            )
+
             return startScry(
-                game = gameAfterCurrentScry,
+                game = loggedScry,
                 sourceId = scryState.sourceCardId,
                 resolver = scryState.resolver,
                 target = chainedScry.target,
@@ -316,7 +324,7 @@ object CardEffectManager {
         val resolvesPostCombat =
             scryState.completionContext == ScryCompletionContext.POST_COMBAT
 
-        return if (scryState.target == ChoiceOwner.PLAYER) {
+        val finalizedGame = if (scryState.target == ChoiceOwner.PLAYER) {
             game.copy(
                 // cardsToReturnOnTop garde l'ordre des clics sur "Reposer".
                 // On inverse pour que la dernière carte reposée soit la plus profonde,
@@ -370,6 +378,13 @@ object CardEffectManager {
                 infoMessage = null
             )
         }
+        return CardMovementEventManager.recordDiscardArrival(
+            before = game,
+            after = finalizedGame,
+            owner = scryState.target,
+            source = DiscardArrivalSource.SCRY,
+            cards = scryState.cardsToDiscard
+        )
     }
 
     // =========================================================
@@ -601,7 +616,7 @@ object CardEffectManager {
         val discardedCard = deck.firstOrNull()
             ?: return recycledGame
 
-        return if (targetIsPlayer) {
+        val discardedGame = if (targetIsPlayer) {
             recycledGame.copy(
                 playerDeck = deck.drop(1),
                 playerDiscard = discard + discardedCard
@@ -612,6 +627,13 @@ object CardEffectManager {
                 opponentDiscard = discard + discardedCard
             )
         }
+        return CardMovementEventManager.recordDiscardArrival(
+            before = recycledGame,
+            after = discardedGame,
+            owner = target,
+            source = DiscardArrivalSource.DECK,
+            cards = listOf(discardedCard)
+        )
     }
 
     fun applyBretteur(
@@ -2972,7 +2994,7 @@ object CardEffectManager {
                     }
 
                     "DISCARD_DECK" -> {
-                        if (ownerIsPlayer) {
+                        val discardedGame = if (ownerIsPlayer) {
                             game.copy(
                                 playerDiscard = game.playerDiscard + game.playerDeck,
                                 playerDeck = emptyList(),
@@ -2989,6 +3011,13 @@ object CardEffectManager {
                                 infoMessage = null
                             )
                         }
+                        CardMovementEventManager.recordDiscardArrival(
+                            before = game,
+                            after = discardedGame,
+                            owner = pendingChoice.owner,
+                            source = DiscardArrivalSource.DECK,
+                            cards = if (ownerIsPlayer) game.playerDeck else game.opponentDeck
+                        )
                     }
 
                     else -> {
@@ -4134,6 +4163,12 @@ object CardEffectManager {
                                 opponentDisplayedTurnCard = null
                             )
 
+                            workingGame = CardMovementEventManager.recordRevealedDiscards(
+                                before = game,
+                                after = workingGame,
+                                playerDiscarded = null,
+                                opponentDiscarded = oldOpponentCard
+                            )
                             workingGame = DeckManager.reshuffleDiscardIntoDeckIfNeeded(
                                 game = workingGame,
                                 target = ChoiceOwner.OPPONENT
@@ -4145,7 +4180,7 @@ object CardEffectManager {
                                     infoMessage = "Impossible de révéler une nouvelle carte"
                                 )
 
-                            workingGame.copy(
+                            val revealedGame = workingGame.copy(
                                 opponentDeck = workingGame.opponentDeck.drop(1),
                                 lastOpponentCard = newOpponentCard,
                                 opponentDisplayedTurnCard = newOpponentCard,
@@ -4157,6 +4192,11 @@ object CardEffectManager {
                                 pendingChoice = null,
                                 playerEffectResolved = true,
                                 infoMessage = null
+                            )
+                            CardMovementEventManager.recordSingleReveal(
+                                before = workingGame,
+                                after = revealedGame,
+                                owner = ChoiceOwner.OPPONENT
                             )
 
                         } else {
@@ -4171,6 +4211,12 @@ object CardEffectManager {
                                 playerDisplayedTurnCard = null
                             )
 
+                            workingGame = CardMovementEventManager.recordRevealedDiscards(
+                                before = game,
+                                after = workingGame,
+                                playerDiscarded = oldPlayerCard,
+                                opponentDiscarded = null
+                            )
                             workingGame = DeckManager.reshuffleDiscardIntoDeckIfNeeded(
                                 game = workingGame,
                                 target = ChoiceOwner.PLAYER
@@ -4182,7 +4228,7 @@ object CardEffectManager {
                                     infoMessage = "Impossible de révéler une nouvelle carte"
                                 )
 
-                            workingGame.copy(
+                            val revealedGame = workingGame.copy(
                                 playerDeck = workingGame.playerDeck.drop(1),
                                 lastPlayerCard = newPlayerCard,
                                 playerDisplayedTurnCard = newPlayerCard,
@@ -4194,6 +4240,11 @@ object CardEffectManager {
                                 pendingChoice = null,
                                 opponentEffectResolved = true,
                                 infoMessage = null
+                            )
+                            CardMovementEventManager.recordSingleReveal(
+                                before = workingGame,
+                                after = revealedGame,
+                                owner = ChoiceOwner.PLAYER
                             )
                         }
                     }

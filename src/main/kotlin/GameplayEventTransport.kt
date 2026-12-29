@@ -218,6 +218,28 @@ object GameplayEventTransport {
                     })
                 }
             }
+            is GameplayEventPayload.CardsAddedToDiscard -> {
+                type = "CARDS_ADDED_TO_DISCARD"
+                payload = buildJsonObject {
+                    put("owner", resolved.owner.name)
+                    put("source", resolved.source.name)
+                    put("cards", buildJsonArray {
+                        resolved.cards.forEach { card ->
+                            add(buildJsonObject {
+                                put("id", card.id.name)
+                                put("power", card.power)
+                                put("cost", card.cost)
+                            })
+                        }
+                    })
+                    put("deckCountBefore", resolved.deckCountBefore)
+                    put("deckCountAfter", resolved.deckCountAfter)
+                    put("discardCountBefore", resolved.discardCountBefore)
+                    put("discardCountAfter", resolved.discardCountAfter)
+                    resolved.previousDiscardTop?.let { putPublicCard("previousDiscardTop", it) }
+                    put("isRecruitment", resolved.isRecruitment)
+                }
+            }
             is GameplayEventPayload.DeckReshuffled -> {
                 type = "DECK_RESHUFFLED"
                 payload = buildJsonObject {

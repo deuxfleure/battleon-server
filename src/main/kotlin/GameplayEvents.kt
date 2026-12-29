@@ -61,6 +61,14 @@ enum class VictoryCondition {
     ALTERNATIVE
 }
 
+/** Origine publique d'une carte réellement ajoutée à la défausse. */
+@Serializable
+enum class DiscardArrivalSource {
+    DECK,
+    SCRY,
+    TAVERN
+}
+
 @Serializable
 data class RevealedCardChange(
     val owner: ChoiceOwner,
@@ -151,6 +159,25 @@ sealed class GameplayEventPayload {
     @SerialName("CARDS_DISCARDED")
     data class CardsDiscarded(
         val cards: List<RevealedDiscardChange>
+    ) : GameplayEventPayload()
+
+    /**
+     * Cartes déjà publiques parce qu'elles ont rejoint la défausse.
+     * Ne jamais inclure les autres cartes vues par Scruter, ni le reste
+     * de la pioche. Le coût d'achat reste un événement de ressource séparé.
+     */
+    @Serializable
+    @SerialName("CARDS_ADDED_TO_DISCARD")
+    data class CardsAddedToDiscard(
+        val owner: ChoiceOwner,
+        val source: DiscardArrivalSource,
+        val cards: List<Card>,
+        val deckCountBefore: Int,
+        val deckCountAfter: Int,
+        val discardCountBefore: Int,
+        val discardCountAfter: Int,
+        val previousDiscardTop: Card? = null,
+        val isRecruitment: Boolean = false
     ) : GameplayEventPayload()
 
     /** Aucun ordre de la nouvelle pioche n'est enregistré ni transmis. */

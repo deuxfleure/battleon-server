@@ -3877,8 +3877,17 @@ object GameManager {
             )
         }
 
+        val purchaseWithCardEvent = CardMovementEventManager.recordDiscardArrival(
+            before = game,
+            after = purchaseGame,
+            owner = owner,
+            source = DiscardArrivalSource.TAVERN,
+            cards = listOf(entry.card),
+            isRecruitment = boughtCardIsSeasonMercenary
+        )
+
         val loggedPurchase = GameLogManager.purchase(
-            game = purchaseGame,
+            game = purchaseWithCardEvent,
             buyer = owner.name,
             cardId = entry.card.id.name
         )

@@ -33,6 +33,68 @@ object CardMovementEventManager {
         )
     }
 
+    /** Remplacement d'une seule carte révélée, notamment par le Tacticien. */
+    fun recordSingleReveal(
+        before: GameState,
+        after: GameState,
+        owner: ChoiceOwner
+    ): GameState {
+        val isPlayer = owner == ChoiceOwner.PLAYER
+        val card = (if (isPlayer) after.lastPlayerCard else after.lastOpponentCard)
+            ?: return after
+        val oldDeck = if (isPlayer) before.playerDeck else before.opponentDeck
+        val newDeck = if (isPlayer) after.playerDeck else after.opponentDeck
+        if (oldDeck.firstOrNull() != card || oldDeck.drop(1) != newDeck) return after
+
+        return GameplayEventManager.record(
+            game = after,
+            payload = GameplayEventPayload.CardsRevealed(
+                cards = listOf(RevealedCardChange(owner, card, oldDeck.size, newDeck.size))
+            )
+        )
+    }
+
+    /**
+     * Enregistre seulement les cartes réellement ajoutées à la défausse
+     * par l'action. Les listes avant/après permettent de vérifier le
+     * déplacement, sans essayer de deviner une identité à partir du nombre.
+     */
+    fun recordDiscardArrival(
+        before: GameState,
+        after: GameState,
+        owner: ChoiceOwner,
+        source: DiscardArrivalSource,
+        cards: List<Card>,
+        isRecruitment: Boolean = false
+    ): GameState {
+        if (cards.isEmpty()) return after
+        val isPlayer = owner == ChoiceOwner.PLAYER
+        val oldDiscard = if (isPlayer) before.playerDiscard else before.opponentDiscard
+        val newDiscard = if (isPlayer) after.playerDiscard else after.opponentDiscard
+        if (oldDiscard + cards != newDiscard) return after
+
+        val oldDeck = if (isPlayer) before.playerDeck else before.opponentDeck
+        val newDeck = if (isPlayer) after.playerDeck else after.opponentDeck
+        if (source == DiscardArrivalSource.DECK &&
+            (oldDeck.take(cards.size) != cards || oldDeck.drop(cards.size) != newDeck)
+        ) return after
+
+        return GameplayEventManager.record(
+            game = after,
+            payload = GameplayEventPayload.CardsAddedToDiscard(
+                owner = owner,
+                source = source,
+                cards = cards.toList(),
+                deckCountBefore = oldDeck.size,
+                deckCountAfter = newDeck.size,
+                discardCountBefore = oldDiscard.size,
+                discardCountAfter = newDiscard.size,
+                previousDiscardTop = oldDiscard.lastOrNull(),
+                isRecruitment = source == DiscardArrivalSource.TAVERN && isRecruitment
+            )
+        )
+    }
+
     /**
      * Défausse des cartes révélées. L'identité de la carte réellement
      * ajoutée à la défausse peut différer de celle au centre (remplacement).

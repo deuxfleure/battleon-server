@@ -17,7 +17,7 @@ import com.battleon.solo.SoloRuneLoadoutUpdateResult
 
 
 // !!!!!!!!!!!!!!!!!!!! A METTRE A JOUR A CHAQUE NOUVELLE VERSION !!!!!!!!!!!!!!!!!!!!!!!!!!!!
-private const val MIN_SUPPORTED_APP_VERSION_CODE = 206 //0.2.06
+private const val MIN_SUPPORTED_APP_VERSION_CODE = 301 //0.3.01
 
 private suspend fun ApplicationCall.getAuthorizedGame(
     gameId: String,
