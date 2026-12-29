@@ -1048,6 +1048,7 @@ object GameManager {
         game: GameState,
         phase: TurnPhase
     ): GameState {
+        if (game.isFinished) return game
         val now = System.currentTimeMillis()
 
         val deadlineAtMillis = PhaseManager.initialPhaseDeadline(
@@ -1094,6 +1095,7 @@ object GameManager {
         owner: ChoiceOwner
     ): GameState? = withGameLock(gameId) {
         val game = games[gameId] ?: return@withGameLock null
+        if (game.isFinished) return@withGameLock game
 
         // Le menu Action n'existe que pendant une fenêtre tactique.
         if (!isAmbushPhase(game.phase)) {
@@ -1153,7 +1155,7 @@ object GameManager {
             infoMessage = null
         )
 
-        games[gameId] = updatedGame
+        storeGameState(gameId, updatedGame)
         updatedGame
     }
 
@@ -1162,6 +1164,7 @@ object GameManager {
         game: GameState,
         owner: ChoiceOwner
     ): GameState {
+        if (game.isFinished) return game
         if (!isAmbushPhase(game.phase)) return game
         if (game.currentAmbushActor != owner) return game
         if (game.pendingChoice == null) return game
@@ -1199,6 +1202,7 @@ object GameManager {
         game: GameState,
         owner: ChoiceOwner
     ): GameState {
+        if (game.isFinished) return game
         val now = System.currentTimeMillis()
 
         val hasBeenReactivated = when (owner) {
@@ -1332,6 +1336,7 @@ object GameManager {
     ): GameState? = withGameLock(gameId) {
 
         val game = games[gameId] ?: return@withGameLock null
+        if (game.isFinished) return@withGameLock game
 
         // Le menu Action doit avoir été ouvert par le joueur.
         if (!game.ambushActionMenuOpen) {
@@ -1377,11 +1382,12 @@ object GameManager {
             owner = owner
         )
 
-        games[gameId] = resumedGame
+        storeGameState(gameId, resumedGame)
         resumedGame
     }
 
     private fun startAmbushWindow(game: GameState): GameState {
+        if (game.isFinished) return game
         val playerFirst = determineAmbushPriorityPlayerFirst(game)
 
         val firstOwner = if (playerFirst) {
@@ -1436,6 +1442,7 @@ object GameManager {
         game: GameState,
         owner: ChoiceOwner
     ): GameState {
+        if (game.isFinished) return game
 
         // Ne jamais transférer la priorité tant qu'un choix
         // interactif est encore en attente.
@@ -1461,6 +1468,7 @@ object GameManager {
         game: GameState,
         currentActor: ChoiceOwner
     ): GameState {
+        if (game.isFinished) return game
 
         val currentActorPassed = hasPassedCurrentAmbushWindow(
             game = game,
@@ -1514,6 +1522,7 @@ object GameManager {
         game: GameState,
         owner: ChoiceOwner
     ): GameState {
+        if (game.isFinished) return game
         if (!isAmbushPhase(game.phase)) {
             return game
         }
@@ -1546,9 +1555,11 @@ object GameManager {
     private fun resolveAiAmbushActionsIfNeeded(
         game: GameState
     ): GameState {
+        if (game.isFinished) return game
         var workingGame = game
 
         while (
+            !workingGame.isFinished &&
             isAiControlledOpponent(workingGame) &&
             workingGame.currentAmbushActor == ChoiceOwner.OPPONENT
         ) {
@@ -1566,6 +1577,7 @@ object GameManager {
         owner: ChoiceOwner
     ): GameState? = withGameLock(gameId) {
         val game = games[gameId] ?: return@withGameLock null
+        if (game.isFinished) return@withGameLock game
 
         // Un Pass volontaire ne peut pas interrompre
         // une action tactique déjà déclarée.
@@ -1584,7 +1596,7 @@ object GameManager {
             )
         )
 
-        games[gameId] = updatedGame
+        storeGameState(gameId, updatedGame)
         updatedGame
     }
 
@@ -1682,16 +1694,16 @@ object GameManager {
                     tacticalCard.entryType == TacticalEntryType.PREPARATION &&
                             (
                                     game.phase == TurnPhase.AMBUSH_BEFORE_EFFECTS ||
-                                    game.phase == TurnPhase.AMBUSH_BEFORE_COMBAT
+                                            game.phase == TurnPhase.AMBUSH_BEFORE_COMBAT
                                     )
                 }
 
                 CardId.FORCETRANQUILLE -> {
                     tacticalCard.entryType == TacticalEntryType.AMBUSH &&
                             (
-                            game.phase == TurnPhase.AMBUSH_BEFORE_EFFECTS ||
-                            game.phase == TurnPhase.AMBUSH_BEFORE_COMBAT
-                            )
+                                    game.phase == TurnPhase.AMBUSH_BEFORE_EFFECTS ||
+                                            game.phase == TurnPhase.AMBUSH_BEFORE_COMBAT
+                                    )
                 }
 
                 CardId.PERFIDE -> {
@@ -1891,6 +1903,7 @@ object GameManager {
     ): GameState? = withGameLock(gameId) {
 
         val game = games[gameId] ?: return@withGameLock null
+        if (game.isFinished) return@withGameLock game
 
 
         // Une action tactique doit être déclarée avant son activation.
@@ -1949,7 +1962,9 @@ object GameManager {
             return@withGameLock game
         }
 
-        val finalGame = if (updatedGame.pendingChoice != null) {
+        val finalGame = if (updatedGame.isFinished) {
+            updatedGame
+        } else if (updatedGame.pendingChoice != null) {
             startAmbushActionResolutionTimer(
                 game = updatedGame,
                 owner = owner
@@ -1961,7 +1976,7 @@ object GameManager {
             )
         }
 
-        games[gameId] = finalGame
+        storeGameState(gameId, finalGame)
         finalGame
     }
 
@@ -1971,6 +1986,7 @@ object GameManager {
         runeId: String
     ): GameState? = withGameLock(gameId) {
         val game = games[gameId] ?: return@withGameLock null
+        if (game.isFinished) return@withGameLock game
 
 
         // Le joueur doit avoir ouvert son menu Action
@@ -2017,7 +2033,9 @@ object GameManager {
             runeId = runeId
         )
 
-        updatedGame = if (updatedGame.pendingChoice != null) {
+        updatedGame = if (updatedGame.isFinished) {
+            updatedGame
+        } else if (updatedGame.pendingChoice != null) {
             startAmbushActionResolutionTimer(
                 game = updatedGame,
                 owner = owner
@@ -2029,7 +2047,7 @@ object GameManager {
             )
         }
 
-        games[gameId] = updatedGame
+        storeGameState(gameId, updatedGame)
         updatedGame
     }
 
@@ -2039,6 +2057,7 @@ object GameManager {
         tacticalCardIndex: Int
     ): GameState? = withGameLock(gameId) {
         val game = games[gameId] ?: return@withGameLock null
+        if (game.isFinished) return@withGameLock game
 
 
         // Une carte tactique ne peut être activée
@@ -2191,39 +2210,28 @@ object GameManager {
             }
 
             CardId.PALADIN -> {
-                when (owner) {
-                    ChoiceOwner.PLAYER -> {
-                        game.copy(
-                            playerAmbush =
-                                game.playerAmbush.filterIndexed { index, _ ->
-                                    index != tacticalCardIndex
-                                },
+                val discardedGame = when (owner) {
+                    ChoiceOwner.PLAYER -> game.copy(
+                        playerAmbush = game.playerAmbush.filterIndexed { index, _ ->
+                            index != tacticalCardIndex
+                        },
+                        playerDiscard = game.playerDiscard + tacticalCard.card,
+                        infoMessage = null
+                    )
 
-                            playerDiscard =
-                                game.playerDiscard + tacticalCard.card,
-
-                            playerPaladinProtectionActive = true,
-
-                            infoMessage = null
-                        )
-                    }
-
-                    ChoiceOwner.OPPONENT -> {
-                        game.copy(
-                            opponentAmbush =
-                                game.opponentAmbush.filterIndexed { index, _ ->
-                                    index != tacticalCardIndex
-                                },
-
-                            opponentDiscard =
-                                game.opponentDiscard + tacticalCard.card,
-
-                            opponentPaladinProtectionActive = true,
-
-                            infoMessage = null
-                        )
-                    }
+                    ChoiceOwner.OPPONENT -> game.copy(
+                        opponentAmbush = game.opponentAmbush.filterIndexed { index, _ ->
+                            index != tacticalCardIndex
+                        },
+                        opponentDiscard = game.opponentDiscard + tacticalCard.card,
+                        infoMessage = null
+                    )
                 }
+
+                DamageManager.activatePaladinProtection(
+                    game = discardedGame,
+                    owner = owner
+                ).game
             }
 
             CardId.PERFIDE -> {
@@ -2322,6 +2330,11 @@ object GameManager {
             else -> game
         }
 
+        if (updatedGame.isFinished) {
+            storeGameState(gameId, updatedGame)
+            return@withGameLock updatedGame
+        }
+
         if (updatedGame.pendingChoice != null) {
             // L'action a été déclarée et attend un choix.
             // On démarre le délai de résolution de 10 ou 5 secondes.
@@ -2337,7 +2350,7 @@ object GameManager {
             )
         }
 
-        games[gameId] = updatedGame
+        storeGameState(gameId, updatedGame)
         updatedGame
     }
 
@@ -2509,6 +2522,7 @@ object GameManager {
 
 
     private fun advancePastAmbushWindow(game: GameState): GameState {
+        if (game.isFinished) return game
         val clearedGame = clearAmbushWindowState(game)
 
         return when (game.phase) {
@@ -2579,7 +2593,7 @@ object GameManager {
             )
         }
 
-        games[gameId] = updatedGame
+        storeGameState(gameId, updatedGame)
         updatedGame
     }
 
@@ -2622,7 +2636,7 @@ object GameManager {
         val expiredGame = applyShopDeadlineIfNeeded(game)
 
         if (expiredGame != game) {
-            games[gameId] = expiredGame
+            storeGameState(gameId, expiredGame)
 
             return@withGameLock advanceUntilDecision(
                 gameId = gameId,
@@ -2669,9 +2683,7 @@ object GameManager {
             infoMessage = "Victoire par forfait : adversaire déconnecté."
         )
 
-        games[gameId] = finishedGame
-
-        submitGameResult(finishedGame)
+        storeGameState(gameId, finishedGame)
 
         finishedGame
     }
@@ -2690,6 +2702,19 @@ object GameManager {
             "RANKED",
             "SEASON"
         )
+    }
+
+    /**
+     * Enregistre un état sous le verrou de la partie.
+     * Toute première transition vers un résultat terminal déclenche le
+     * traitement existant des récompenses, quelle que soit l'action d'origine.
+     * La création et la mise à jour asynchrone des récompenses restent distinctes.
+     */
+    private fun storeGameState(gameId: String, game: GameState) {
+        val previousGame = games.put(gameId, game)
+        if (previousGame?.isFinished == false && game.isFinished) {
+            submitGameResult(game)
+        }
     }
 
     private fun submitGameResult(game: GameState) {
@@ -2781,11 +2806,13 @@ object GameManager {
 
 
     private fun resolveAiPendingChoiceIfNeeded(game: GameState): GameState {
+        if (game.isFinished) return game
         var workingGame = game
         var resolutionCount = 0
         val maxResolutions = 50
 
         while (true) {
+            if (workingGame.isFinished) return workingGame
             val pendingChoice = workingGame.pendingChoice ?: return workingGame
 
             if (pendingChoice.owner != ChoiceOwner.OPPONENT) {
@@ -3123,6 +3150,107 @@ object GameManager {
         )
     }
 
+    /**
+     * Construit les modificateurs d'un combat à partir des capacités réellement
+     * disponibles et des bonus déjà appliqués à la carte.
+     * Le même calcul est utilisé par le moteur et les diagnostics.
+     */
+    private fun calculateCombatDamage(
+        game: GameState,
+        combatResult: CombatResult,
+        attacker: ChoiceOwner,
+        card: Card,
+        attackerPower: Int,
+        defenderPower: Int
+    ): CombatDamageCalculation {
+        val isPlayer = attacker == ChoiceOwner.PLAYER
+        val abilitiesBlocked = if (isPlayer) game.playerAbilitiesBlocked
+        else game.opponentAbilitiesBlocked
+        val cardEffectsBlockedByAmbush = if (isPlayer) game.playerCardEffectsBlockedByAmbush
+        else game.opponentCardEffectsBlockedByAmbush
+        val bruteBonus = if (isPlayer) game.playerCurrentCardHasBruteBonus
+        else game.opponentCurrentCardHasBruteBonus
+        val flatBonus = if (isPlayer) game.playerCurrentCardDamageBonus
+        else game.opponentCurrentCardDamageBonus
+        val enrageDamage = if (isPlayer) game.playerEnrageCombatDamage
+        else game.opponentEnrageCombatDamage
+
+        val origin = DamageOrigin(owner = attacker, cardId = card.id)
+
+        val modifiers = buildList {
+            if (combatResult.hasWon(attacker)) {
+                // Les remplacements forcés annulent les autres modificateurs.
+                if (card.id == CardId.TRAPPEUR) {
+                    add(CombatDamageModifier(
+                        source = CombatDamageModifierSource.TRAPPEUR,
+                        kind = CombatDamageModifierKind.FORCED_REPLACEMENT,
+                        amount = 0,
+                        origin = origin
+                    ))
+                } else if (
+                    card.id == CardId.SAUVAGE &&
+                    !abilitiesBlocked &&
+                    !cardEffectsBlockedByAmbush
+                ) {
+                    val beastLink = CardEffectManager.countBeastLink(game, attacker)
+                    if (beastLink >= 6) {
+                        add(CombatDamageModifier(
+                            source = CombatDamageModifierSource.SAUVAGE,
+                            kind = CombatDamageModifierKind.FORCED_REPLACEMENT,
+                            amount = beastLink / 2,
+                            origin = origin
+                        ))
+                    }
+                }
+
+                // BRUTE, Lame acérée et Enragé sont des remplacements
+                // concurrents : le meilleur seul est retenu.
+                if (!abilitiesBlocked && CardEffectManager.hasBrute(card, bruteBonus)) {
+                    add(CombatDamageModifier(
+                        source = CombatDamageModifierSource.BRUTE,
+                        kind = CombatDamageModifierKind.REPLACEMENT,
+                        amount = maxOf(1, attackerPower - defenderPower),
+                        origin = if (CardEffectManager.hasBrute(card, false)) origin else null
+                    ))
+                }
+
+                val sharpBlade = CardEffectManager.getSharpBlade(game, card, isPlayer)
+                if (sharpBlade > 0) {
+                    add(CombatDamageModifier(
+                        source = CombatDamageModifierSource.SHARP_BLADE,
+                        kind = CombatDamageModifierKind.REPLACEMENT,
+                        amount = sharpBlade,
+                        origin = origin
+                    ))
+                }
+
+                // Les dégâts achetés par Enragé sont déjà acquis.
+                if (card.id == CardId.ENRAGE && enrageDamage > 1) {
+                    add(CombatDamageModifier(
+                        source = CombatDamageModifierSource.ENRAGE,
+                        kind = CombatDamageModifierKind.REPLACEMENT,
+                        amount = enrageDamage,
+                        origin = origin
+                    ))
+                }
+
+                if (flatBonus > 0) {
+                    add(CombatDamageModifier(
+                        source = CombatDamageModifierSource.COMBAT_BONUS,
+                        kind = CombatDamageModifierKind.ADDITIVE,
+                        amount = flatBonus
+                    ))
+                }
+            }
+        }
+
+        return CombatDamageCalculator.calculate(
+            combatResult = combatResult,
+            attacker = attacker,
+            modifiers = modifiers
+        )
+    }
+
     private fun debugPower(game: GameState, label: String) {
         val playerCard = game.lastPlayerCard
         val opponentCard = game.lastOpponentCard
@@ -3156,47 +3284,23 @@ object GameManager {
             opponentPower = opponentPower
         )
 
-        val playerHasBrute = CardEffectManager.hasBrute(
+        val playerDamage = calculateCombatDamage(
+            game = game,
+            combatResult = combatResult,
+            attacker = ChoiceOwner.PLAYER,
             card = playerCard,
-            nextCardHasBrute = game.playerCurrentCardHasBruteBonus
-        )
-
-        val opponentHasBrute = CardEffectManager.hasBrute(
-            card = opponentCard,
-            nextCardHasBrute = game.opponentCurrentCardHasBruteBonus
-        )
-
-        val playerDamage = CardEffectManager.getCombatDamageDealt(
-            attacker = playerCard,
-            defender = opponentCard,
             attackerPower = playerPower,
-            defenderPower = opponentPower,
-            nextCardDamageBonus = game.playerCurrentCardDamageBonus,
-            attackerHasBrute = playerHasBrute,
-            attackerHasWon = combatResult.hasWon(ChoiceOwner.PLAYER),
-            enrageCombatDamage = game.playerEnrageCombatDamage,
-            attackerSharpBlade = CardEffectManager.getSharpBlade(
-                game = game,
-                card = playerCard,
-                isPlayer = true
-            )
-        )
+            defenderPower = opponentPower
+        ).amount
 
-        val opponentDamage = CardEffectManager.getCombatDamageDealt(
-            attacker = opponentCard,
-            defender = playerCard,
+        val opponentDamage = calculateCombatDamage(
+            game = game,
+            combatResult = combatResult,
+            attacker = ChoiceOwner.OPPONENT,
+            card = opponentCard,
             attackerPower = opponentPower,
-            defenderPower = playerPower,
-            nextCardDamageBonus = game.opponentCurrentCardDamageBonus,
-            attackerHasBrute = opponentHasBrute,
-            attackerHasWon = combatResult.hasWon(ChoiceOwner.OPPONENT),
-            enrageCombatDamage = game.opponentEnrageCombatDamage,
-            attackerSharpBlade = CardEffectManager.getSharpBlade(
-                game = game,
-                card = opponentCard,
-                isPlayer = false
-            )
-        )
+            defenderPower = playerPower
+        ).amount
 
         println(
             "[$label] " +
@@ -3337,6 +3441,7 @@ object GameManager {
         isPlayer: Boolean,
         snipedByPriority: Boolean = false
     ): GameState {
+        if (game.isFinished) return game
         val pendingCardId = if (isPlayer) {
             game.playerPendingShopPurchaseCardId
         } else {
@@ -3636,6 +3741,7 @@ object GameManager {
     }
 
     private fun resolveShopRound(game: GameState): GameState {
+        if (game.isFinished) return game
 
         if (game.pendingChoice != null) {
             return game
@@ -3671,6 +3777,8 @@ object GameManager {
                 )
             }
 
+            if (workingGame.isFinished) return workingGame
+
             workingGame = workingGame.copy(
                 shopRoundState = ShopRoundState.SECOND_PURCHASE
             )
@@ -3695,6 +3803,8 @@ object GameManager {
                     snipedByPriority = usesSharedTavern
                 )
             }
+
+            if (workingGame.isFinished) return workingGame
 
             workingGame = workingGame.copy(
                 shopRoundState = ShopRoundState.FINISHING
@@ -3740,10 +3850,11 @@ object GameManager {
     }
 
     private fun continueShopRound(game: GameState): GameState {
+        if (game.isFinished) return game
 
         var workingGame = game
 
-        while (workingGame.shopRoundState != ShopRoundState.IDLE) {
+        while (!workingGame.isFinished && workingGame.shopRoundState != ShopRoundState.IDLE) {
 
             if (workingGame.pendingChoice != null) {
 
@@ -3751,13 +3862,15 @@ object GameManager {
                     workingGame
                 )
 
-                if (workingGame.pendingChoice != null) {
+                if (workingGame.isFinished || workingGame.pendingChoice != null) {
                     return workingGame
                 }
             }
 
             workingGame = resolveShopRound(workingGame)
         }
+
+        if (workingGame.isFinished) return workingGame
 
         workingGame = handleAiShopPurchaseFailure(workingGame)
 
@@ -3870,7 +3983,7 @@ object GameManager {
         val expiredGame = applyShopDeadlineIfNeeded(game)
 
         if (expiredGame != game) {
-            games[gameId] = expiredGame
+            storeGameState(gameId, expiredGame)
 
             advanceUntilDecision(
                 gameId = gameId,
@@ -3992,7 +4105,7 @@ object GameManager {
             )
         }
 
-        games[gameId] = updatedGame
+        storeGameState(gameId, updatedGame)
 
         advanceUntilDecision(
             gameId = gameId,
@@ -4010,7 +4123,7 @@ object GameManager {
         val expiredGame = applyShopDeadlineIfNeeded(game)
 
         if (expiredGame != game) {
-            games[gameId] = expiredGame
+            storeGameState(gameId, expiredGame)
 
             return@withGameLock advanceUntilDecision(
                 gameId = gameId,
@@ -4065,7 +4178,7 @@ object GameManager {
             )
         }
 
-        games[gameId] = updatedGame
+        storeGameState(gameId, updatedGame)
 
         advanceUntilDecision(
             gameId = gameId,
@@ -4201,11 +4314,19 @@ object GameManager {
                     game = recycleGame,
                     target = ChoiceOwner.PLAYER
                 )
+                if (recycleGame.isFinished) {
+                    storeGameState(gameId, recycleGame)
+                    return@withGameLock recycleGame
+                }
 
                 recycleGame = DeckManager.reshuffleDiscardIntoDeckIfNeeded(
                     game = recycleGame,
                     target = ChoiceOwner.OPPONENT
                 )
+                if (recycleGame.isFinished) {
+                    storeGameState(gameId, recycleGame)
+                    return@withGameLock recycleGame
+                }
 
                 playerDeck = recycleGame.playerDeck
                 opponentDeck = recycleGame.opponentDeck
@@ -4274,89 +4395,89 @@ object GameManager {
                 } else {
                     enterPhase(
                         game = recycleGame.copy(
-                        playerDeck = playerDeck.drop(1),
-                        opponentDeck = opponentDeck.drop(1),
-                        playerDiscard = playerDiscard,
-                        opponentDiscard = opponentDiscard,
-                        playerGold = newPlayerGold,
-                        opponentGold = newOpponentGold,
-                        lastPlayerCard = playerCard,
-                        lastOpponentCard = opponentCard,
+                            playerDeck = playerDeck.drop(1),
+                            opponentDeck = opponentDeck.drop(1),
+                            playerDiscard = playerDiscard,
+                            opponentDiscard = opponentDiscard,
+                            playerGold = newPlayerGold,
+                            opponentGold = newOpponentGold,
+                            lastPlayerCard = playerCard,
+                            lastOpponentCard = opponentCard,
 
-                        playerEnragePurchasedOptions = emptySet(),
-                        opponentEnragePurchasedOptions = emptySet(),
+                            playerEnragePurchasedOptions = emptySet(),
+                            opponentEnragePurchasedOptions = emptySet(),
 
-                        playerEnrageCombatDamage = 1,
-                        opponentEnrageCombatDamage = 1,
+                            playerEnrageCombatDamage = 1,
+                            opponentEnrageCombatDamage = 1,
 
-                        playerDisplayedTurnCard = playerCard,
-                        opponentDisplayedTurnCard = opponentCard,
-                        playerAmbassadriceTurnStartHp = game.playerHp,
-                        opponentAmbassadriceTurnStartHp = game.opponentHp,
+                            playerDisplayedTurnCard = playerCard,
+                            opponentDisplayedTurnCard = opponentCard,
+                            playerAmbassadriceTurnStartHp = game.playerHp,
+                            opponentAmbassadriceTurnStartHp = game.opponentHp,
 
-                        playerCurrentCardPowerBonus = game.playerNextCardPowerBonus + playerPredictionPowerBonus,
-                        opponentCurrentCardPowerBonus = game.opponentNextCardPowerBonus + opponentPredictionPowerBonus,
+                            playerCurrentCardPowerBonus = game.playerNextCardPowerBonus + playerPredictionPowerBonus,
+                            opponentCurrentCardPowerBonus = game.opponentNextCardPowerBonus + opponentPredictionPowerBonus,
 
-                        playerCurrentCardDamageBonus = game.playerNextCardDamageBonus,
-                        opponentCurrentCardDamageBonus = game.opponentNextCardDamageBonus,
+                            playerCurrentCardDamageBonus = game.playerNextCardDamageBonus,
+                            opponentCurrentCardDamageBonus = game.opponentNextCardDamageBonus,
 
-                        // VENIMEUX — transfert des bonus à la carte révélée
-                        playerCurrentCardVenomousBonus = game.playerNextCardVenomousBonus,
-                        opponentCurrentCardVenomousBonus = game.opponentNextCardVenomousBonus,
+                            // VENIMEUX — transfert des bonus à la carte révélée
+                            playerCurrentCardVenomousBonus = game.playerNextCardVenomousBonus,
+                            opponentCurrentCardVenomousBonus = game.opponentNextCardVenomousBonus,
 
-                        playerCurrentCardHasBruteBonus = game.playerNextCardHasBrute,
-                        opponentCurrentCardHasBruteBonus = game.opponentNextCardHasBrute,
+                            playerCurrentCardHasBruteBonus = game.playerNextCardHasBrute,
+                            opponentCurrentCardHasBruteBonus = game.opponentNextCardHasBrute,
 
-                        playerNextCardPowerBonus = 0,
-                        opponentNextCardPowerBonus = 0,
+                            playerNextCardPowerBonus = 0,
+                            opponentNextCardPowerBonus = 0,
 
-                        playerNextCardDamageBonus = 0,
-                        opponentNextCardDamageBonus = 0,
+                            playerNextCardDamageBonus = 0,
+                            opponentNextCardDamageBonus = 0,
 
-                        // VENIMEUX — bonus consommés lors de la révélation
-                        playerNextCardVenomousBonus = 0,
-                        opponentNextCardVenomousBonus = 0,
+                            // VENIMEUX — bonus consommés lors de la révélation
+                            playerNextCardVenomousBonus = 0,
+                            opponentNextCardVenomousBonus = 0,
 
-                        playerNextCardHasBrute = false,
-                        opponentNextCardHasBrute = false,
+                            playerNextCardHasBrute = false,
+                            opponentNextCardHasBrute = false,
 
-                        // L'effet de prédiction ne dure qu'une seule révélation.
-                        // Bonne ou mauvaise prédiction : il disparaît après cette révélation.
-                        playerNextRevealPredictionEffect = null,
-                        opponentNextRevealPredictionEffect = null,
+                            // L'effet de prédiction ne dure qu'une seule révélation.
+                            // Bonne ou mauvaise prédiction : il disparaît après cette révélation.
+                            playerNextRevealPredictionEffect = null,
+                            opponentNextRevealPredictionEffect = null,
 
-                        playerEffectResolved = false,
-                        opponentEffectResolved = false,
+                            playerEffectResolved = false,
+                            opponentEffectResolved = false,
 
-                        playerAbilitiesBlocked = false,
-                        opponentAbilitiesBlocked = false,
+                            playerAbilitiesBlocked = false,
+                            opponentAbilitiesBlocked = false,
 
-                        playerCardEffectsBlockedByAmbush = false,
-                        opponentCardEffectsBlockedByAmbush = false,
+                            playerCardEffectsBlockedByAmbush = false,
+                            opponentCardEffectsBlockedByAmbush = false,
 
-                        playerPostCombatSacrificeHandled = false,
-                        opponentPostCombatSacrificeHandled = false,
+                            playerPostCombatSacrificeHandled = false,
+                            opponentPostCombatSacrificeHandled = false,
 
-                        // VENIMEUX — nouveau combat, nouveaux déclenchements possibles
-                        playerPostCombatVenomousHandled = false,
-                        opponentPostCombatVenomousHandled = false,
+                            // VENIMEUX — nouveau combat, nouveaux déclenchements possibles
+                            playerPostCombatVenomousHandled = false,
+                            opponentPostCombatVenomousHandled = false,
 
-                        // POST-COMBAT — nouveaux effets automatiques à résoudre
-                        playerPostCombatCardEffectResolved = false,
-                        opponentPostCombatCardEffectResolved = false,
+                            // POST-COMBAT — nouveaux effets automatiques à résoudre
+                            playerPostCombatCardEffectResolved = false,
+                            opponentPostCombatCardEffectResolved = false,
 
-                        playerPostCombatEffectProgress = null,
-                        opponentPostCombatEffectProgress = null,
+                            playerPostCombatEffectProgress = null,
+                            opponentPostCombatEffectProgress = null,
 
-                        postCombatResolutionOrder = null,
+                            postCombatResolutionOrder = null,
 
-                        playerDiscardReplacementCardId = null,
-                        opponentDiscardReplacementCardId = null,
+                            playerDiscardReplacementCardId = null,
+                            opponentDiscardReplacementCardId = null,
 
-                        combatResult = CombatResult(),
-                        combatCancelledByDodge = false,
+                            combatResult = CombatResult(),
+                            combatCancelledByDodge = false,
 
-                        ),
+                            ),
                         phase = TurnPhase.AMBUSH_BEFORE_EFFECTS
                     )
                 }
@@ -4508,13 +4629,21 @@ object GameManager {
                                     )
                                 } else {
                                     workingGame = applyPlayerEffect(workingGame)
+                                    if (workingGame.isFinished) {
+                                        storeGameState(gameId, workingGame)
+                                        return@withGameLock workingGame
+                                    }
 
                                     if (workingGame.pendingChoice != null) {
                                         workingGame = resolveAiPendingChoiceIfNeeded(workingGame)
+                                        if (workingGame.isFinished) {
+                                            storeGameState(gameId, workingGame)
+                                            return@withGameLock workingGame
+                                        }
 
                                         if (workingGame.pendingChoice != null) {
                                             updatedGame = workingGame
-                                            games[gameId] = updatedGame
+                                            storeGameState(gameId, updatedGame)
                                             return@withGameLock updatedGame
                                         }
                                     }
@@ -4544,13 +4673,21 @@ object GameManager {
                                     )
                                 } else {
                                     workingGame = applyOpponentEffect(workingGame)
+                                    if (workingGame.isFinished) {
+                                        storeGameState(gameId, workingGame)
+                                        return@withGameLock workingGame
+                                    }
 
                                     if (workingGame.pendingChoice != null) {
                                         workingGame = resolveAiPendingChoiceIfNeeded(workingGame)
+                                        if (workingGame.isFinished) {
+                                            storeGameState(gameId, workingGame)
+                                            return@withGameLock workingGame
+                                        }
 
                                         if (workingGame.pendingChoice != null) {
                                             updatedGame = workingGame
-                                            games[gameId] = updatedGame
+                                            storeGameState(gameId, updatedGame)
                                             return@withGameLock updatedGame
                                         }
                                     }
@@ -4581,13 +4718,21 @@ object GameManager {
                                     )
                                 } else {
                                     workingGame = applyOpponentEffect(workingGame)
+                                    if (workingGame.isFinished) {
+                                        storeGameState(gameId, workingGame)
+                                        return@withGameLock workingGame
+                                    }
 
                                     if (workingGame.pendingChoice != null) {
                                         workingGame = resolveAiPendingChoiceIfNeeded(workingGame)
+                                        if (workingGame.isFinished) {
+                                            storeGameState(gameId, workingGame)
+                                            return@withGameLock workingGame
+                                        }
 
                                         if (workingGame.pendingChoice != null) {
                                             updatedGame = workingGame
-                                            games[gameId] = updatedGame
+                                            storeGameState(gameId, updatedGame)
                                             return@withGameLock updatedGame
                                         }
                                     }
@@ -4615,13 +4760,21 @@ object GameManager {
                                     )
                                 } else {
                                     workingGame = applyPlayerEffect(workingGame)
+                                    if (workingGame.isFinished) {
+                                        storeGameState(gameId, workingGame)
+                                        return@withGameLock workingGame
+                                    }
 
                                     if (workingGame.pendingChoice != null) {
                                         workingGame = resolveAiPendingChoiceIfNeeded(workingGame)
+                                        if (workingGame.isFinished) {
+                                            storeGameState(gameId, workingGame)
+                                            return@withGameLock workingGame
+                                        }
 
                                         if (workingGame.pendingChoice != null) {
                                             updatedGame = workingGame
-                                            games[gameId] = updatedGame
+                                            storeGameState(gameId, updatedGame)
                                             return@withGameLock updatedGame
                                         }
                                     }
@@ -4692,23 +4845,6 @@ object GameManager {
                         phase = TurnPhase.COMBAT_CLEANUP
                     )
                 } else {
-                    var newPlayerHp = game.playerHp
-                    var newOpponentHp = game.opponentHp
-
-                    val playerHasBrute =
-                        !game.playerAbilitiesBlocked &&
-                                CardEffectManager.hasBrute(
-                                    card = playerCard,
-                                    nextCardHasBrute = game.playerCurrentCardHasBruteBonus
-                                )
-
-                    val opponentHasBrute =
-                        !game.opponentAbilitiesBlocked &&
-                                CardEffectManager.hasBrute(
-                                    card = opponentCard,
-                                    nextCardHasBrute = game.opponentCurrentCardHasBruteBonus
-                                )
-
                     val playerEffectivePower = CardEffectManager.getEffectivePower(
                         game = game,
                         card = playerCard,
@@ -4733,248 +4869,173 @@ object GameManager {
                         opponentPower = opponentEffectivePower
                     )
 
-                    val playerWonCombat = combatResult.hasWon(ChoiceOwner.PLAYER)
-                    val opponentWonCombat = combatResult.hasWon(ChoiceOwner.OPPONENT)
-
-                    val playerSharpBlade = CardEffectManager.getSharpBlade(
+                    val playerHasBurn = TokenManager.hasToken(
                         game = game,
-                        card = playerCard,
-                        isPlayer = true
+                        target = ChoiceOwner.PLAYER,
+                        tokenId = TokenManager.TokenIds.BURN
                     )
 
-                    val opponentSharpBlade = CardEffectManager.getSharpBlade(
+                    val opponentHasBurn = TokenManager.hasToken(
                         game = game,
-                        card = opponentCard,
-                        isPlayer = false
+                        target = ChoiceOwner.OPPONENT,
+                        tokenId = TokenManager.TokenIds.BURN
                     )
 
-                    val playerSauvageDamage =
-                        if (
-                            playerCard.id == CardId.SAUVAGE &&
-                            !game.playerAbilitiesBlocked &&
-                            !game.playerCardEffectsBlockedByAmbush &&
-                            playerWonCombat
-                        ) {
-                            CardEffectManager.countBeastLink(game, ChoiceOwner.PLAYER)
-                                .takeIf { it >= 6 }
-                                ?.div(2)
-                        } else {
-                            null
-                        }
+                    var resolvedGame = game.copy(
+                        combatResult = combatResult,
+                        combatDamageToPlayer = 0,
+                        combatDamageToOpponent = 0,
+                        playerEffectivePower = playerEffectivePower,
+                        opponentEffectivePower = opponentEffectivePower
+                    )
 
-                    val opponentSauvageDamage =
-                        if (
-                            opponentCard.id == CardId.SAUVAGE &&
-                            !game.opponentAbilitiesBlocked &&
-                            !game.opponentCardEffectsBlockedByAmbush &&
-                            opponentWonCombat
-                        ) {
-                            CardEffectManager.countBeastLink(game, ChoiceOwner.OPPONENT)
-                                .takeIf { it >= 6 }
-                                ?.div(2)
-                        } else {
-                            null
-                        }
+                    val winner = combatResult.winner
 
-                    val playerDamageDealt =
-                        if (
-                            playerCard.id == CardId.TRAPPEUR &&
-                            playerWonCombat
-                        ) {
-                            0
-                        } else {
-                            CardEffectManager.getCombatDamageDealt(
-                                attacker = playerCard,
-                                defender = opponentCard,
-                                attackerPower = playerEffectivePower,
-                                defenderPower = opponentEffectivePower,
-                                attackerHasWon = playerWonCombat,
-                                nextCardDamageBonus = game.playerCurrentCardDamageBonus,
-                                attackerHasBrute = playerHasBrute,
-                                enrageCombatDamage = game.playerEnrageCombatDamage,
-                                replacementDamage = playerSauvageDamage,
-                                attackerSharpBlade = playerSharpBlade
-                            )
-                        }
+                    if (winner != null) {
+                        val loser = oppositeOwner(winner)
+                        val winnerIsPlayer = winner == ChoiceOwner.PLAYER
+                        val winnerCard = if (winnerIsPlayer) playerCard else opponentCard
+                        val winnerPower = if (winnerIsPlayer) playerEffectivePower else opponentEffectivePower
+                        val loserPower = if (winnerIsPlayer) opponentEffectivePower else playerEffectivePower
 
-                    val opponentDamageDealt =
-                        if (
-                            opponentCard.id == CardId.TRAPPEUR &&
-                            opponentWonCombat
-                        ) {
-                            0
-                        } else {
-                            CardEffectManager.getCombatDamageDealt(
-                                attacker = opponentCard,
-                                defender = playerCard,
-                                attackerPower = opponentEffectivePower,
-                                defenderPower = playerEffectivePower,
-                                attackerHasWon = opponentWonCombat,
-                                nextCardDamageBonus = game.opponentCurrentCardDamageBonus,
-                                attackerHasBrute = opponentHasBrute,
-                                enrageCombatDamage = game.opponentEnrageCombatDamage,
-                                replacementDamage = opponentSauvageDamage,
-                                attackerSharpBlade = opponentSharpBlade
-                            )
-                        }
-
-                    val playerHasBurn =
-                        TokenManager.hasToken(
+                        val calculation = calculateCombatDamage(
                             game = game,
+                            combatResult = combatResult,
+                            attacker = winner,
+                            card = winnerCard,
+                            attackerPower = winnerPower,
+                            defenderPower = loserPower
+                        )
+
+                        // 1. Dégâts de combat, protections incluses.
+                        // Une victoire par VOL conserve sa cause dans calculation.
+                        val damage = DamageManager.applyDamage(
+                            game = resolvedGame,
+                            request = DamageRequest(
+                                target = loser,
+                                type = DamageType.COMBAT,
+                                amount = calculation.amount,
+                                origin = DamageOrigin(owner = winner, cardId = winnerCard.id),
+                                combatCalculation = calculation
+                            )
+                        )
+
+                        val actualCombatDamage = damage.actualDamage
+                        resolvedGame = when (loser) {
+                            ChoiceOwner.PLAYER -> damage.game.copy(
+                                combatDamageToPlayer = actualCombatDamage
+                            )
+                            ChoiceOwner.OPPONENT -> damage.game.copy(
+                                combatDamageToOpponent = actualCombatDamage
+                            )
+                        }
+
+                        if (actualCombatDamage > 0) {
+                            resolvedGame = GameLogManager.combatDamage(
+                                game = resolvedGame,
+                                attacker = winner.name,
+                                defender = loser.name,
+                                damage = actualCombatDamage,
+                                attackerPower = winnerPower,
+                                defenderPower = loserPower
+                            )
+                        }
+
+                        if (resolvedGame.isFinished) {
+                            storeGameState(gameId, resolvedGame)
+                            return@withGameLock resolvedGame
+                        }
+
+                        // 2. BRÛLURE : une action distincte du combat.
+                        // Elle se déclenche si le porteur a perdu, même contre
+                        // un Trappeur dont les dégâts de combat valent zéro.
+                        val loserHasBurn = if (loser == ChoiceOwner.PLAYER) playerHasBurn
+                        else opponentHasBurn
+
+                        if (loserHasBurn) {
+                            val burn = DamageManager.applyDamage(
+                                game = resolvedGame,
+                                request = DamageRequest(
+                                    target = loser,
+                                    type = DamageType.BURN,
+                                    amount = 1
+                                )
+                            )
+
+                            resolvedGame = GameLogManager.tokenTriggered(
+                                game = burn.game,
+                                owner = loser,
+                                tokenId = TokenManager.TokenIds.BURN,
+                                value = burn.actualDamage
+                            )
+
+                            if (resolvedGame.isFinished) {
+                                storeGameState(gameId, resolvedGame)
+                                return@withGameLock resolvedGame
+                            }
+                        }
+
+                        // 3. LAME ACÉRÉE : Bretteur se déclenche sur la victoire,
+                        // indépendamment des dégâts bloqués.
+                        val sharpBlade = CardEffectManager.getSharpBlade(
+                            game = game,
+                            card = winnerCard,
+                            isPlayer = winnerIsPlayer
+                        )
+
+                        if (sharpBlade > 0) {
+                            resolvedGame = CardEffectManager.applyBretteur(
+                                game = resolvedGame,
+                                owner = winner,
+                                amount = sharpBlade
+                            )
+
+                            if (resolvedGame.isFinished) {
+                                storeGameState(gameId, resolvedGame)
+                                return@withGameLock resolvedGame
+                            }
+                        }
+
+                        // 4. ROI : soin égal aux dégâts de combat réellement
+                        // infligés. La Brûlure est exclue de ce calcul.
+                        if (winnerCard.id == CardId.ROI && actualCombatDamage > 0) {
+                            resolvedGame = ResourceManager.heal(
+                                game = resolvedGame,
+                                target = winner,
+                                amount = actualCombatDamage
+                            )
+
+                            if (resolvedGame.isFinished) {
+                                storeGameState(gameId, resolvedGame)
+                                return@withGameLock resolvedGame
+                            }
+                        }
+                    }
+
+                    // Le porteur conserve Brûlure en cas de défaite.
+                    // Victoire ou égalité : la Brûlure est retirée.
+                    if (playerHasBurn && !combatResult.hasLost(ChoiceOwner.PLAYER)) {
+                        resolvedGame = TokenManager.removeAllToken(
+                            game = resolvedGame,
                             target = ChoiceOwner.PLAYER,
                             tokenId = TokenManager.TokenIds.BURN
                         )
+                    }
 
-                    val opponentHasBurn =
-                        TokenManager.hasToken(
-                            game = game,
+                    if (opponentHasBurn && !combatResult.hasLost(ChoiceOwner.OPPONENT)) {
+                        resolvedGame = TokenManager.removeAllToken(
+                            game = resolvedGame,
                             target = ChoiceOwner.OPPONENT,
                             tokenId = TokenManager.TokenIds.BURN
                         )
+                    }
 
-                    val playerLostCombat =
-                        combatResult.hasLost(ChoiceOwner.PLAYER)
-
-                    val opponentLostCombat =
-                        combatResult.hasLost(ChoiceOwner.OPPONENT)
-
-                    val burnDamageToPlayer =
-                        if (playerHasBurn && playerLostCombat) 1 else 0
-
-                    val burnDamageToOpponent =
-                        if (opponentHasBurn && opponentLostCombat) 1 else 0
-
-                    newOpponentHp = maxOf(
-                        0,
-                        newOpponentHp - playerDamageDealt - burnDamageToOpponent
-                    )
-
-                    newPlayerHp = maxOf(
-                        0,
-                        newPlayerHp - opponentDamageDealt - burnDamageToPlayer
-                    )
-
+                    // Ouvrir la fenêtre suivante seulement lorsque tous les
+                    // sous-effets de combat non terminaux sont résolus.
                     updatedGame = enterPhase(
-                        game = game.copy(
-                            playerHp = newPlayerHp,
-                            opponentHp = newOpponentHp,
-
-                            combatResult = combatResult,
-
-                            combatDamageToPlayer = opponentDamageDealt,
-                            combatDamageToOpponent = playerDamageDealt,
-
-                            playerEffectivePower = playerEffectivePower,
-                            opponentEffectivePower = opponentEffectivePower
-                        ),
+                        game = resolvedGame,
                         phase = TurnPhase.AMBUSH_BEFORE_POST_COMBAT
                     )
-
-                    // =====================================================
-                    // LAME ACÉRÉE — défausse adverse en cas de victoire
-                    // =====================================================
-
-                    if (playerWonCombat && playerSharpBlade > 0) {
-                        updatedGame = CardEffectManager.applyBretteur(
-                            game = updatedGame,
-                            owner = ChoiceOwner.PLAYER,
-                            amount = playerSharpBlade
-                        )
-                    }
-
-                    if (opponentWonCombat && opponentSharpBlade > 0) {
-                        updatedGame = CardEffectManager.applyBretteur(
-                            game = updatedGame,
-                            owner = ChoiceOwner.OPPONENT,
-                            amount = opponentSharpBlade
-                        )
-                    }
-
-                    // =====================================================
-                    // ROI — soigne autant de PV que les dégâts qu'il inflige
-                    // =====================================================
-
-                    if (
-                        playerCard.id == CardId.ROI &&
-                        playerDamageDealt > 0
-                    ) {
-                        updatedGame = TokenManager.heal(
-                            game = updatedGame,
-                            target = ChoiceOwner.PLAYER,
-                            amount = playerDamageDealt
-                        )
-                    }
-
-                    if (
-                        opponentCard.id == CardId.ROI &&
-                        opponentDamageDealt > 0
-                    ) {
-                        updatedGame = TokenManager.heal(
-                            game = updatedGame,
-                            target = ChoiceOwner.OPPONENT,
-                            amount = opponentDamageDealt
-                        )
-                    }
-
-                    if (playerHasBurn && !playerLostCombat) {
-                        updatedGame = TokenManager.removeAllToken(
-                            game = updatedGame,
-                            target = ChoiceOwner.PLAYER,
-                            tokenId = TokenManager.TokenIds.BURN
-                        )
-                    }
-
-                    if (opponentHasBurn && !opponentLostCombat) {
-                        updatedGame = TokenManager.removeAllToken(
-                            game = updatedGame,
-                            target = ChoiceOwner.OPPONENT,
-                            tokenId = TokenManager.TokenIds.BURN
-                        )
-                    }
-
-                    if (burnDamageToPlayer > 0) {
-                        updatedGame = GameLogManager.tokenTriggered(
-                            game = updatedGame,
-                            owner = ChoiceOwner.PLAYER,
-                            tokenId = TokenManager.TokenIds.BURN,
-                            value = burnDamageToPlayer
-                        )
-                    }
-
-                    if (burnDamageToOpponent > 0) {
-                        updatedGame = GameLogManager.tokenTriggered(
-                            game = updatedGame,
-                            owner = ChoiceOwner.OPPONENT,
-                            tokenId = TokenManager.TokenIds.BURN,
-                            value = burnDamageToOpponent
-                        )
-                    }
-
-                    updatedGame = if (playerDamageDealt > 0) {
-                        GameLogManager.combatDamage(
-                            game = updatedGame,
-                            attacker = "PLAYER",
-                            defender = "OPPONENT",
-                            damage = playerDamageDealt,
-                            attackerPower = playerEffectivePower,
-                            defenderPower = opponentEffectivePower
-                        )
-                    } else {
-                        updatedGame
-                    }
-
-                    updatedGame = if (opponentDamageDealt > 0) {
-                        GameLogManager.combatDamage(
-                            game = updatedGame,
-                            attacker = "OPPONENT",
-                            defender = "PLAYER",
-                            damage = opponentDamageDealt,
-                            attackerPower = opponentEffectivePower,
-                            defenderPower = playerEffectivePower
-                        )
-                    } else {
-                        updatedGame
-                    }
 
                     debugPower(updatedGame, "POST_COMBAT")
                 }
@@ -4994,15 +5055,23 @@ object GameManager {
                     // avant de passer à la défausse de fin de tour.
                     for (attempt in 0 until 8) {
                         workingGame = PostCombatEffectResolver.apply(workingGame)
+                        if (workingGame.isFinished) {
+                            storeGameState(gameId, workingGame)
+                            return@withGameLock workingGame
+                        }
                         if (workingGame.pendingChoice == null && workingGame.activeScryState == null) {
                             break
                         }
                         if (workingGame.pendingChoice != null) {
                             workingGame = resolveAiPendingChoiceIfNeeded(workingGame)
+                            if (workingGame.isFinished) {
+                                storeGameState(gameId, workingGame)
+                                return@withGameLock workingGame
+                            }
                         }
                         if (workingGame.pendingChoice != null || workingGame.activeScryState != null) {
                             updatedGame = workingGame.copy(phase = TurnPhase.POST_COMBAT)
-                            games[gameId] = updatedGame
+                            storeGameState(gameId, updatedGame)
                             return@withGameLock updatedGame
                         }
                     }
@@ -5071,31 +5140,13 @@ object GameManager {
                             opponentHp = protectedOpponentHp
                         )
 
-                        val outcome = evaluateGameResult(
-                            playerHp = workingGame.playerHp,
-                            opponentHp = workingGame.opponentHp,
-                            playerGold = workingGame.playerGold,
-                            opponentGold = workingGame.opponentGold
-                        )
+                        workingGame = WinConditionManager.finalizeIfNeeded(workingGame)
 
-                        updatedGame = if (outcome.isFinished) {
-                            val finishedGame = workingGame.copy(
-                                isFinished = true,
-                                resultStatus = GameResultStatus.PENDING,
-                                result = outcome.result,
-                                endReason = GameEndReason.NATURAL,
-                                finishedAtMillis = System.currentTimeMillis(),
-                                phase = TurnPhase.POST_COMBAT
-                            )
-
-                            finishedGame
-
+                        updatedGame = if (workingGame.isFinished) {
+                            workingGame
                         } else {
                             enterPhase(
-                                game = workingGame.copy(
-                                    isFinished = false,
-                                    result = null
-                                ),
+                                game = workingGame,
                                 phase = TurnPhase.COMBAT_CLEANUP
                             )
                         }
@@ -5103,74 +5154,74 @@ object GameManager {
                 }
             }
 
-                // -------------------------------------------------
-                // COMBAT_CLEANUP
-                // -------------------------------------------------
-                TurnPhase.COMBAT_CLEANUP -> {
+            // -------------------------------------------------
+            // COMBAT_CLEANUP
+            // -------------------------------------------------
+            TurnPhase.COMBAT_CLEANUP -> {
 
-                    if (game.combatCancelledByDodge) {
+                if (game.combatCancelledByDodge) {
 
-                        // ESQUIVE : aucun combat n'a eu lieu.
-                        // Les deux cartes vont directement à la défausse.
-                        updatedGame = enterPhase(
-                            game = game.copy(
-                                playerDiscard = game.playerDiscard +
-                                        listOfNotNull(game.lastPlayerCard),
+                    // ESQUIVE : aucun combat n'a eu lieu.
+                    // Les deux cartes vont directement à la défausse.
+                    updatedGame = enterPhase(
+                        game = game.copy(
+                            playerDiscard = game.playerDiscard +
+                                    listOfNotNull(game.lastPlayerCard),
 
-                                opponentDiscard = game.opponentDiscard +
-                                        listOfNotNull(game.lastOpponentCard),
+                            opponentDiscard = game.opponentDiscard +
+                                    listOfNotNull(game.lastOpponentCard),
 
-                                lastPlayerCard = null,
-                                lastOpponentCard = null,
+                            lastPlayerCard = null,
+                            lastOpponentCard = null,
 
-                                combatCancelledByDodge = false,
+                            combatCancelledByDodge = false,
 
-                                delayedEffects = game.delayedEffects.filter {
-                                    it.timing != DelayedEffectTiming.END_TURN
-                                }
-                            ),
-                            phase = TurnPhase.AMBUSH_BEFORE_SHOP
-                        )
+                            delayedEffects = game.delayedEffects.filter {
+                                it.timing != DelayedEffectTiming.END_TURN
+                            }
+                        ),
+                        phase = TurnPhase.AMBUSH_BEFORE_SHOP
+                    )
 
-                    } else {
+                } else {
 
-                        // Les destructions et déplacements tactiques ont déjà
-                        // été résolus pendant POST_COMBAT.
+                    // Les destructions et déplacements tactiques ont déjà
+                    // été résolus pendant POST_COMBAT.
 
-                        val playerCardToDiscard = game.lastPlayerCard?.let { card ->
-                            game.playerDiscardReplacementCardId?.let { replacementId ->
-                                CardCatalog.getCard(replacementId)
-                            } ?: card
-                        }
-
-                        val opponentCardToDiscard = game.lastOpponentCard?.let { card ->
-                            game.opponentDiscardReplacementCardId?.let { replacementId ->
-                                CardCatalog.getCard(replacementId)
-                            } ?: card
-                        }
-
-                        updatedGame = enterPhase(
-                            game = game.copy(
-                                playerDiscard = game.playerDiscard +
-                                        listOfNotNull(playerCardToDiscard),
-
-                                opponentDiscard = game.opponentDiscard +
-                                        listOfNotNull(opponentCardToDiscard),
-
-                                lastPlayerCard = null,
-                                lastOpponentCard = null,
-
-                                playerDiscardReplacementCardId = null,
-                                opponentDiscardReplacementCardId = null,
-
-                                delayedEffects = game.delayedEffects.filter {
-                                    it.timing != DelayedEffectTiming.END_TURN
-                                }
-                            ),
-                            phase = TurnPhase.AMBUSH_BEFORE_SHOP
-                        )
+                    val playerCardToDiscard = game.lastPlayerCard?.let { card ->
+                        game.playerDiscardReplacementCardId?.let { replacementId ->
+                            CardCatalog.getCard(replacementId)
+                        } ?: card
                     }
+
+                    val opponentCardToDiscard = game.lastOpponentCard?.let { card ->
+                        game.opponentDiscardReplacementCardId?.let { replacementId ->
+                            CardCatalog.getCard(replacementId)
+                        } ?: card
+                    }
+
+                    updatedGame = enterPhase(
+                        game = game.copy(
+                            playerDiscard = game.playerDiscard +
+                                    listOfNotNull(playerCardToDiscard),
+
+                            opponentDiscard = game.opponentDiscard +
+                                    listOfNotNull(opponentCardToDiscard),
+
+                            lastPlayerCard = null,
+                            lastOpponentCard = null,
+
+                            playerDiscardReplacementCardId = null,
+                            opponentDiscardReplacementCardId = null,
+
+                            delayedEffects = game.delayedEffects.filter {
+                                it.timing != DelayedEffectTiming.END_TURN
+                            }
+                        ),
+                        phase = TurnPhase.AMBUSH_BEFORE_SHOP
+                    )
                 }
+            }
 
             // -------------------------------------------------
             // SHOP_RESOLUTION
@@ -5308,11 +5359,7 @@ object GameManager {
 
         }
 
-        games[gameId] = updatedGame
-
-        if (!game.isFinished && updatedGame.isFinished) {
-            submitGameResult(updatedGame)
-        }
+        storeGameState(gameId, updatedGame)
 
         updatedGame
     }
@@ -5437,7 +5484,7 @@ object GameManager {
         )
 
         if (runeResolvedGame != null) {
-            games[gameId] = runeResolvedGame
+            storeGameState(gameId, runeResolvedGame)
             return@withGameLock runeResolvedGame
         }
 
@@ -5447,6 +5494,11 @@ object GameManager {
             game = game,
             choice = choice
         )
+
+        if (updatedGame.isFinished) {
+            storeGameState(gameId, updatedGame)
+            return@withGameLock updatedGame
+        }
 
         // Reprise de la fenêtre tactique lorsque
         // tous les choix interactifs sont terminés.
@@ -5474,7 +5526,7 @@ object GameManager {
             updatedGame = continueShopRound(updatedGame)
         }
 
-        games[gameId] = updatedGame
+        storeGameState(gameId, updatedGame)
         updatedGame
     }
 
@@ -5512,16 +5564,17 @@ object GameManager {
         isPlayer: Boolean = true
     ): GameState? = withGameLock(gameId) {
         var game = games[gameId] ?: return@withGameLock null
+        if (game.isFinished) return@withGameLock game
 
         var safetyCounter = 0
 
-            if (
-                isAmbushPhase(game.phase) &&
-                isPlayerDecisionPoint(game) &&
-                !canResolveCurrentPhase(game)
-            ) {
-                return@withGameLock game
-            }
+        if (
+            isAmbushPhase(game.phase) &&
+            isPlayerDecisionPoint(game) &&
+            !canResolveCurrentPhase(game)
+        ) {
+            return@withGameLock game
+        }
 
         if (
             isPvpMode(game) &&
@@ -5543,7 +5596,7 @@ object GameManager {
 
             // Si un seul des deux joueurs a validé, on s'arrête ici.
             if (!markedGame.playerAdvanceReady || !markedGame.opponentAdvanceReady) {
-                games[gameId] = markedGame
+                storeGameState(gameId, markedGame)
                 return@withGameLock markedGame
             }
 
@@ -5557,7 +5610,7 @@ object GameManager {
                 infoMessage = null
             )
 
-            games[gameId] = game
+            storeGameState(gameId, game)
         }
 
         if (isPlayerDecisionPoint(game)) {
@@ -5636,9 +5689,7 @@ object GameManager {
             infoMessage = "Partie terminée par abandon"
         )
 
-        games[gameId] = finishedGame
-
-        submitGameResult(finishedGame)
+        storeGameState(gameId, finishedGame)
 
         finishedGame
     }

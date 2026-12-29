@@ -67,7 +67,7 @@ object TokenManager {
         amount: Int = 1,
         maxAmount: Int? = null
     ): GameState {
-        if (amount <= 0) {
+        if (game.isFinished || amount <= 0) {
             return game
         }
 
@@ -152,7 +152,7 @@ object TokenManager {
         tokenId: String,
         amount: Int
     ): GameState {
-        if (amount <= 0) {
+        if (game.isFinished || amount <= 0) {
             return game
         }
 
@@ -237,6 +237,8 @@ object TokenManager {
         tokenId: String,
         option: String? = null
     ): GameState {
+        if (game.isFinished) return game
+
         return when (tokenId) {
             TokenIds.EMBLEM -> {
                 val (bonusType, targetIsOpponent) = when (option) {
@@ -278,7 +280,7 @@ object TokenManager {
         target: ChoiceOwner,
         bonusType: EmblemBonusType
     ): GameState {
-        if (!TacticalActionManager.canActivateEmblem(game, owner)) {
+        if (game.isFinished || !TacticalActionManager.canActivateEmblem(game, owner)) {
             return game
         }
 
@@ -326,45 +328,17 @@ object TokenManager {
     }
 
 
+    /**
+     * API conservée pour les effets existants.
+     * Le gestionnaire des ressources applique Maladie, le log du soin
+     * et le contrôle immédiat du résultat.
+     */
     fun heal(
         game: GameState,
         target: ChoiceOwner,
         amount: Int
     ): GameState {
-        if (amount <= 0) {
-            return game
-        }
-
-        if (
-            hasToken(
-                game = game,
-                target = target,
-                tokenId = TokenIds.DISEASE
-            )
-        ) {
-            return GameLogManager.healBlocked(
-                game = game,
-                owner = target,
-                amount = amount,
-                tokenId = TokenIds.DISEASE
-            )
-        }
-
-        val healedGame = when (target) {
-            ChoiceOwner.PLAYER -> game.copy(
-                playerHp = game.playerHp + amount
-            )
-
-            ChoiceOwner.OPPONENT -> game.copy(
-                opponentHp = game.opponentHp + amount
-            )
-        }
-
-        return GameLogManager.heal(
-            game = healedGame,
-            owner = target,
-            amount = amount
-        )
+        return ResourceManager.heal(game, target, amount)
     }
 
     fun onDiscardReshuffledIntoDeck(
@@ -400,12 +374,10 @@ object TokenManager {
     ): GameState {
         var updatedGame = game
 
-        val hpBeforePoison = when (target) {
-            ChoiceOwner.PLAYER -> game.playerHp
-            ChoiceOwner.OPPONENT -> game.opponentHp
-        }
-
+        // Chaque paquet de trois jetons constitue un déclenchement distinct.
+        // Une protection empêche la perte de PV, pas la consommation des jetons.
         while (
+            !updatedGame.isFinished &&
             getTokenAmount(
                 game = updatedGame,
                 target = target,
@@ -419,74 +391,67 @@ object TokenManager {
                 amount = 3
             )
 
-            updatedGame = when (target) {
-                ChoiceOwner.PLAYER -> updatedGame.copy(
-                    playerHp = maxOf(
-                        0,
-                        updatedGame.playerHp - 1
-                    )
+            val damage = DamageManager.applyDamage(
+                game = updatedGame,
+                request = DamageRequest(
+                    target = target,
+                    type = DamageType.POISON,
+                    amount = 1
                 )
-
-                ChoiceOwner.OPPONENT -> updatedGame.copy(
-                    opponentHp = maxOf(
-                        0,
-                        updatedGame.opponentHp - 1
-                    )
-                )
-            }
+            )
 
             updatedGame = GameLogManager.tokenTriggered(
-                game = updatedGame,
+                game = damage.game,
                 owner = target,
                 tokenId = TokenIds.POISON,
-                value = 1
+                value = damage.actualDamage
             )
-        }
 
-        val hpAfterPoison = when (target) {
-            ChoiceOwner.PLAYER -> updatedGame.playerHp
-            ChoiceOwner.OPPONENT -> updatedGame.opponentHp
-        }
+            // Aucun nouveau déclenchement ni déplacement de cartes après
+            // une perte de PV fatale.
+            if (updatedGame.isFinished) return updatedGame
 
-        // SOURNOISE :
-        // Dès que l'adversaire perd réellement au moins 1 PV
-        // à cause du Poison, les Sournoises alliées en
-        // Embuscade rejoignent leur défausse.
-        if (hpAfterPoison < hpBeforePoison) {
-
-            fun isSournoiseInAmbush(tacticalCard: TacticalCard): Boolean {
-                return tacticalCard.card.id == CardId.SOURNOISE &&
-                        tacticalCard.entryType == TacticalEntryType.AMBUSH
-            }
-
-            updatedGame = when (target) {
-                ChoiceOwner.PLAYER -> {
-                    val sournoises = updatedGame.opponentAmbush
-                        .filter(::isSournoiseInAmbush)
-
-                    updatedGame.copy(
-                        opponentAmbush = updatedGame.opponentAmbush
-                            .filterNot(::isSournoiseInAmbush),
-                        opponentDiscard = updatedGame.opponentDiscard +
-                                sournoises.map { it.card }
-                    )
-                }
-
-                ChoiceOwner.OPPONENT -> {
-                    val sournoises = updatedGame.playerAmbush
-                        .filter(::isSournoiseInAmbush)
-
-                    updatedGame.copy(
-                        playerAmbush = updatedGame.playerAmbush
-                            .filterNot(::isSournoiseInAmbush),
-                        playerDiscard = updatedGame.playerDiscard +
-                                sournoises.map { it.card }
-                    )
-                }
+            if (damage.actualDamage > 0) {
+                updatedGame = returnSournoisesToDiscard(
+                    game = updatedGame,
+                    poisonedOwner = target
+                )
             }
         }
 
         return updatedGame
     }
 
+    /**
+     * SOURNOISE : dès que son adversaire perd réellement un PV par Poison,
+     * toutes les Sournoises alliées en Embuscade rejoignent leur défausse.
+     * Les dégâts bloqués ne déclenchent pas cet effet.
+     */
+    private fun returnSournoisesToDiscard(
+        game: GameState,
+        poisonedOwner: ChoiceOwner
+    ): GameState {
+        fun isSournoiseInAmbush(tacticalCard: TacticalCard): Boolean {
+            return tacticalCard.card.id == CardId.SOURNOISE &&
+                    tacticalCard.entryType == TacticalEntryType.AMBUSH
+        }
+
+        return when (poisonedOwner) {
+            ChoiceOwner.PLAYER -> {
+                val sournoises = game.opponentAmbush.filter(::isSournoiseInAmbush)
+                if (sournoises.isEmpty()) game else game.copy(
+                    opponentAmbush = game.opponentAmbush.filterNot(::isSournoiseInAmbush),
+                    opponentDiscard = game.opponentDiscard + sournoises.map { it.card }
+                )
+            }
+
+            ChoiceOwner.OPPONENT -> {
+                val sournoises = game.playerAmbush.filter(::isSournoiseInAmbush)
+                if (sournoises.isEmpty()) game else game.copy(
+                    playerAmbush = game.playerAmbush.filterNot(::isSournoiseInAmbush),
+                    playerDiscard = game.playerDiscard + sournoises.map { it.card }
+                )
+            }
+        }
+    }
 }

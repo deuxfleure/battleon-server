@@ -6,7 +6,10 @@ object EffectPhaseCardResolver {
         game: GameState,
         owner: ChoiceOwner
     ): GameState {
+        if (game.isFinished) return game
+
         val ownerIsPlayer = owner == ChoiceOwner.PLAYER
+        val target = if (ownerIsPlayer) ChoiceOwner.OPPONENT else ChoiceOwner.PLAYER
 
         val currentCard = if (ownerIsPlayer) {
             game.lastPlayerCard
@@ -43,11 +46,8 @@ object EffectPhaseCardResolver {
 
             CardId.COLLECTOR_RECYCLE -> {
 
-                val gameWithGold = if (ownerIsPlayer) {
-                    game.copy(playerGold = game.playerGold + 1)
-                } else {
-                    game.copy(opponentGold = game.opponentGold + 1)
-                }
+                val gameWithGold = ResourceManager.gainGold(game, owner, 1)
+                if (gameWithGold.isFinished) return gameWithGold
 
                 gameWithGold.copy(
                     pendingChoice = CardEffectManager.buildRecyclePendingChoice(
@@ -64,21 +64,21 @@ object EffectPhaseCardResolver {
             CardId.ECUMEDESMERS,
             CardId.DUC -> {
                 val goldGain = if (currentCard.id == CardId.DUC) 2 else 1
-                if (ownerIsPlayer) {
-                    game.copy(playerGold = game.playerGold + goldGain, infoMessage = null)
-                } else {
-                    game.copy(opponentGold = game.opponentGold + goldGain, infoMessage = null)
-                }
+                ResourceManager.gainGold(game.copy(infoMessage = null), owner, goldGain)
             }
 
             CardId.PYROMANCIEN,
             CardId.JONGLEURDEJANTE -> {
                 val explosiveDamage = if (currentCard.id == CardId.JONGLEURDEJANTE) 2 else 1
-                if (ownerIsPlayer) {
-                    game.copy(opponentHp = maxOf(0, game.opponentHp - explosiveDamage), infoMessage = null)
-                } else {
-                    game.copy(playerHp = maxOf(0, game.playerHp - explosiveDamage), infoMessage = null)
-                }
+                DamageManager.applyDamage(
+                    game = game.copy(infoMessage = null),
+                    request = DamageRequest(
+                        target = target,
+                        type = DamageType.EXPLOSIVE,
+                        amount = explosiveDamage,
+                        origin = DamageOrigin(owner = owner, cardId = currentCard.id)
+                    )
+                ).game
             }
 
             CardId.BOULETDECANON -> {
@@ -89,17 +89,15 @@ object EffectPhaseCardResolver {
                         cardId = CardId.CANONNIER
                     )
                 ) {
-                    if (ownerIsPlayer) {
-                        game.copy(
-                            opponentHp = maxOf(0, game.opponentHp - 1),
-                            infoMessage = null
+                    DamageManager.applyDamage(
+                        game = game.copy(infoMessage = null),
+                        request = DamageRequest(
+                            target = target,
+                            type = DamageType.CARD_EFFECT,
+                            amount = 1,
+                            origin = DamageOrigin(owner = owner, cardId = currentCard.id)
                         )
-                    } else {
-                        game.copy(
-                            playerHp = maxOf(0, game.playerHp - 1),
-                            infoMessage = null
-                        )
-                    }
+                    ).game
                 } else {
                     game.copy(infoMessage = null)
                 }
@@ -171,6 +169,8 @@ object EffectPhaseCardResolver {
                     target = owner,
                     amount = 1
                 )
+
+                if (healedGame.isFinished) return healedGame
 
                 CardEffectManager.startScry(
                     game = healedGame,
@@ -297,14 +297,11 @@ object EffectPhaseCardResolver {
                 }
 
                 val updatedGame = if (hasLessHp) {
-                    if (ownerIsPlayer) {
-                        game.copy(playerGold = game.playerGold + 1)
-                    } else {
-                        game.copy(opponentGold = game.opponentGold + 1)
-                    }
+                    ResourceManager.gainGold(game, owner, 1)
                 } else {
                     game
                 }
+                if (updatedGame.isFinished) return updatedGame
 
                 CardEffectManager.startScry(
                     game = updatedGame,
@@ -351,11 +348,8 @@ object EffectPhaseCardResolver {
             }
 
             CardId.REVENDEUR -> {
-                val gameWithGold = if (ownerIsPlayer) {
-                    game.copy(playerGold = game.playerGold + 1)
-                } else {
-                    game.copy(opponentGold = game.opponentGold + 1)
-                }
+                val gameWithGold = ResourceManager.gainGold(game, owner, 1)
+                if (gameWithGold.isFinished) return gameWithGold
 
                 CardEffectManager.startScry(
                     game = gameWithGold,
@@ -463,15 +457,7 @@ object EffectPhaseCardResolver {
             }
 
             CardId.TISSEURDEMENSONGES -> {
-                if (ownerIsPlayer) {
-                    game.copy(
-                        playerGold = game.playerGold + 1
-                    )
-                } else {
-                    game.copy(
-                        opponentGold = game.opponentGold + 1
-                    )
-                }
+                ResourceManager.gainGold(game, owner, 1)
             }
 
             CardId.VISIONPERCANTE -> {
