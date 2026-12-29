@@ -301,6 +301,8 @@ data class GameState(
     val playerPaladinProtectionActive: Boolean = false,
     val opponentPaladinProtectionActive: Boolean = false,
 
+    val hpLossThisTurn: TurnHpLossState = TurnHpLossState(),
+
     // =========================================================
     // 6. ZONES DE CARTES
     // =========================================================
