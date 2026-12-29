@@ -30,7 +30,11 @@ data class GameplayEventResponse(
 /**
  * Les identifiants sont globaux à la partie, pas relatifs au joueur.
  * Le client avance son curseur jusqu'à nextEventId, jamais jusqu'à
- * latestEventId lorsqu'il reste des pages à récupérer.
+ * latestEventId lorsqu'il reste des pages à récupérer. Si resyncRequired
+ * est vrai, le client doit abandonner les animations en retard, afficher
+ * le snapshot associé à cette réponse et reprendre à nextEventId.
+ * Une réponse dont latestEventId est inférieur au curseur déjà reçu
+ * est obsolète côté client ; elle ne doit pas faire reculer ce curseur.
  */
 @Serializable
 data class GameplayEventBatchResponse(
@@ -38,7 +42,8 @@ data class GameplayEventBatchResponse(
     val nextEventId: Long,
     val latestEventId: Long,
     val hasMore: Boolean,
-    val events: List<GameplayEventResponse>
+    val events: List<GameplayEventResponse>,
+    val resyncRequired: Boolean = false
 )
 
 object GameplayEventTransport {
@@ -61,6 +66,22 @@ object GameplayEventTransport {
         val history = game.gameplayEvents
         val latest = history.lastOrNull()?.eventId ?: 0L
         val after = cursor.afterEventId ?: latest
+        val oldest = history.firstOrNull()?.eventId
+
+        // Si le client demande un événement déjà évincé, la suite
+        // n'est plus complète. Ne pas lui envoyer un historique troué :
+        // il se resynchronise sur le snapshot actuel (PV, or, cartes...)
+        // puis reprend normalement à partir du dernier eventId.
+        if (oldest != null && after < oldest - 1L) {
+            return GameplayEventBatchResponse(
+                afterEventId = after,
+                nextEventId = latest,
+                latestEventId = latest,
+                hasMore = false,
+                events = emptyList(),
+                resyncRequired = true
+            )
+        }
 
         // L'historique est ordonné par eventId croissant. La recherche
         // évite de parcourir les anciens événements à chaque polling.

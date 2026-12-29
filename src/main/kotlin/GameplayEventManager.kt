@@ -7,11 +7,13 @@ package com.battleon
  * temporisation. L'événement et le nouvel état sont enregistrés ensemble
  * par l'orchestrateur de partie sous le verrou existant.
  *
- * Version initiale : conserver l'historique de la partie en mémoire.
- * Le transport incrémental / curseurs et la rétention seront conçus avec
- * le chantier Android, sans envoyer cet historique entier au polling.
+ * Ce journal sert au transport temps réel, pas à l'archivage statistique.
+ * Seuls les derniers événements sont conservés dans l'état de la partie.
+ * Les identifiants restent croissants même après éviction des plus anciens.
  */
 object GameplayEventManager {
+
+    const val RETAINED_EVENT_COUNT = 256
 
     fun record(
         game: GameState,
@@ -76,6 +78,17 @@ object GameplayEventManager {
             phase = phase,
             payload = payload
         )
-        return game.copy(gameplayEvents = game.gameplayEvents + event)
+        // Ne jamais modifier la liste du précédent snapshot : elle peut
+        // encore servir à une réponse réseau concurrente. La copie est
+        // bornée à RETAINED_EVENT_COUNT références, quelle que soit la
+        // durée de la partie, et les événements eux-mêmes sont réutilisés.
+        val history = game.gameplayEvents
+        val keep = minOf(history.size, RETAINED_EVENT_COUNT - 1)
+        val retained = buildList<GameplayEvent>(keep + 1) {
+            addAll(history.subList(history.size - keep, history.size))
+            add(event)
+        }
+
+        return game.copy(gameplayEvents = retained)
     }
 }
