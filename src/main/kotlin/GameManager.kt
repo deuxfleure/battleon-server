@@ -5441,8 +5441,6 @@ object GameManager {
             return@withGameLock runeResolvedGame
         }
 
-        val activeScryBeforeResolution = game.activeScryState
-
         val pendingChoiceBeforeResolution = game.pendingChoice
 
         var updatedGame = CardEffectManager.resolvePendingChoice(
