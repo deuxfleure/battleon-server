@@ -1,6 +1,7 @@
 package com.battleon
 
 import kotlin.random.Random
+import kotlinx.serialization.Serializable
 
 /**
  * Point central des DESTRUCTIONS de cartes.
@@ -13,7 +14,9 @@ import kotlin.random.Random
 object CardDestroyManager {
 
     enum class Side { PLAYER, OPPONENT }
+    @Serializable
     enum class Zone { DECK, DISCARD, AMBUSH, REVEALED }
+    @Serializable
     enum class Cause {
         OPPONENT_EFFECT,
         OWN_EFFECT,
@@ -69,10 +72,10 @@ object CardDestroyManager {
     fun countOwnedCards(game: GameState, owner: Side): Int =
         if (owner == Side.PLAYER) {
             game.playerDeck.size + game.playerDiscard.size +
-                game.playerAmbush.size + (if (game.lastPlayerCard != null) 1 else 0)
+                    game.playerAmbush.size + (if (game.lastPlayerCard != null) 1 else 0)
         } else {
             game.opponentDeck.size + game.opponentDiscard.size +
-                game.opponentAmbush.size + (if (game.lastOpponentCard != null) 1 else 0)
+                    game.opponentAmbush.size + (if (game.lastOpponentCard != null) 1 else 0)
         }
 
     fun passesFiveCardRule(game: GameState, owner: Side): Boolean =
@@ -160,7 +163,8 @@ object CardDestroyManager {
         cause: Cause,
         bypassFiveCardRule: Boolean = false
     ): Result {
-        val target = cards(game, owner, zone).getOrNull(index)
+        val cardsBefore = cards(game, owner, zone)
+        val target = cardsBefore.getOrNull(index)
             ?: return Result(game, false, failure = Failure.NO_TARGET)
         val failure = failureFor(game, owner, zone, target, cause, bypassFiveCardRule)
         if (failure != null) return Result(game, false, failure = failure)
@@ -186,7 +190,23 @@ object CardDestroyManager {
             else
                 game.copy(lastOpponentCard = null, opponentDisplayedTurnCard = null)
         }
-        return Result(changed, true, target, owner, zone)
+        val cardsAfter = cards(changed, owner, zone)
+        val recorded = GameplayEventManager.record(
+            game = changed,
+            payload = GameplayEventPayload.CardDestroyed(
+                owner = if (owner == Side.PLAYER) ChoiceOwner.PLAYER else ChoiceOwner.OPPONENT,
+                zone = zone,
+                cause = cause,
+                card = target,
+                countBefore = cardsBefore.size,
+                countAfter = cardsAfter.size,
+                // La carte détruite est révélée, mais jamais les autres
+                // cartes de la pioche ni son nouveau dessus.
+                topBefore = if (zone == Zone.DECK) null else cardsBefore.lastOrNull(),
+                topAfter = if (zone == Zone.DECK) null else cardsAfter.lastOrNull()
+            )
+        )
+        return Result(recorded, true, target, owner, zone)
     }
 
     /** Détruit la première occurrence portant cet ID, dans une zone précise. */

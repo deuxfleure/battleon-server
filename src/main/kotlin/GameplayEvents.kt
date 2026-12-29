@@ -180,6 +180,24 @@ sealed class GameplayEventPayload {
         val isRecruitment: Boolean = false
     ) : GameplayEventPayload()
 
+    /**
+     * Une seule occurrence réellement détruite, jamais une tentative.
+     * L'identité de la carte détruite devient publique, même depuis la
+     * pioche ; ses autres cartes et leur ordre restent secrets.
+     */
+    @Serializable
+    @SerialName("CARD_DESTROYED")
+    data class CardDestroyed(
+        val owner: ChoiceOwner,
+        val zone: CardDestroyManager.Zone,
+        val cause: CardDestroyManager.Cause,
+        val card: Card,
+        val countBefore: Int,
+        val countAfter: Int,
+        val topBefore: Card? = null,
+        val topAfter: Card? = null
+    ) : GameplayEventPayload()
+
     /** Aucun ordre de la nouvelle pioche n'est enregistré ni transmis. */
     @Serializable
     @SerialName("DECK_RESHUFFLED")

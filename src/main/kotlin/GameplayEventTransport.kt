@@ -240,6 +240,22 @@ object GameplayEventTransport {
                     put("isRecruitment", resolved.isRecruitment)
                 }
             }
+            is GameplayEventPayload.CardDestroyed -> {
+                type = "CARD_DESTROYED"
+                payload = buildJsonObject {
+                    put("owner", resolved.owner.name)
+                    put("zone", resolved.zone.name)
+                    put("cause", resolved.cause.name)
+                    // La carte retirée du jeu est publique.
+                    putPublicCard("card", resolved.card)
+                    put("countBefore", resolved.countBefore)
+                    put("countAfter", resolved.countAfter)
+                    if (resolved.zone != CardDestroyManager.Zone.DECK) {
+                        resolved.topBefore?.let { putPublicCard("topBefore", it) }
+                        resolved.topAfter?.let { putPublicCard("topAfter", it) }
+                    }
+                }
+            }
             is GameplayEventPayload.DeckReshuffled -> {
                 type = "DECK_RESHUFFLED"
                 payload = buildJsonObject {
