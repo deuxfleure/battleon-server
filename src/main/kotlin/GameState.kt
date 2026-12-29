@@ -295,9 +295,6 @@ data class GameState(
     val playerGold: Int,
     val opponentGold: Int,
 
-    val playerAmbassadriceTurnStartHp: Int? = null,
-    val opponentAmbassadriceTurnStartHp: Int? = null,
-
     val playerPaladinProtectionActive: Boolean = false,
     val opponentPaladinProtectionActive: Boolean = false,
 

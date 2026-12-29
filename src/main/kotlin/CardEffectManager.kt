@@ -132,6 +132,8 @@ object CardEffectManager {
         chainedScry: ChainedScry? = null
     ): GameState {
 
+        if (game.isFinished) return game
+
         var workingGame = game
         val revealedCards = mutableListOf<Card>()
 
@@ -151,6 +153,18 @@ object CardEffectManager {
                 game = workingGame,
                 target = target
             )
+            if (workingGame.isFinished) {
+                // Les cartes déjà sorties pour Scruter sont encore dans
+                // revealedCards. Les remettre sur la pioche sans ouvrir de choix.
+                return when (target) {
+                    ChoiceOwner.PLAYER -> workingGame.copy(
+                        playerDeck = revealedCards.toList() + workingGame.playerDeck
+                    )
+                    ChoiceOwner.OPPONENT -> workingGame.copy(
+                        opponentDeck = revealedCards.toList() + workingGame.opponentDeck
+                    )
+                }
+            }
 
             when (target) {
                 ChoiceOwner.PLAYER -> {
@@ -255,6 +269,7 @@ object CardEffectManager {
     }
 
     fun finalizeScry(game: GameState): GameState {
+        if (game.isFinished) return game
         val scryState = game.activeScryState ?: return game
 
         val chainedScry = scryState.chainedScry
@@ -557,6 +572,7 @@ object CardEffectManager {
         game: GameState,
         targetIsPlayer: Boolean
     ): GameState {
+        if (game.isFinished) return game
 
         val target = if (targetIsPlayer) {
             ChoiceOwner.PLAYER
@@ -568,6 +584,7 @@ object CardEffectManager {
             game = game,
             target = target
         )
+        if (recycledGame.isFinished) return recycledGame
 
         val deck = if (targetIsPlayer) {
             recycledGame.playerDeck
@@ -611,6 +628,7 @@ object CardEffectManager {
                 game = updatedGame,
                 targetIsPlayer = targetIsPlayer
             )
+            if (updatedGame.isFinished) return updatedGame
         }
 
         return updatedGame
@@ -876,27 +894,63 @@ object CardEffectManager {
         replacementDamage: Int? = null,
         attackerSharpBlade: Int = 0
     ): Int {
-        // Aucun dégât de combat sans victoire.
-        if (!attackerHasWon) {
-            return 0
+        if (!attackerHasWon) return 0
+
+        val simulatedAttacker = ChoiceOwner.PLAYER
+        val simulatedResult = CombatResult(
+            winner = simulatedAttacker,
+            victoryReason = CombatVictoryReason.POWER
+        )
+
+        val modifiers = buildList {
+            val forcedDamage = if (attacker.id == CardId.TRAPPEUR) 0 else replacementDamage
+            if (forcedDamage != null) {
+                add(CombatDamageModifier(
+                    source = when (attacker.id) {
+                        CardId.TRAPPEUR -> CombatDamageModifierSource.TRAPPEUR
+                        CardId.SAUVAGE -> CombatDamageModifierSource.SAUVAGE
+                        else -> CombatDamageModifierSource.CARD_EFFECT
+                    },
+                    kind = CombatDamageModifierKind.FORCED_REPLACEMENT,
+                    amount = forcedDamage
+                ))
+            }
+            if (attackerHasBrute) {
+                add(CombatDamageModifier(
+                    source = CombatDamageModifierSource.BRUTE,
+                    kind = CombatDamageModifierKind.REPLACEMENT,
+                    amount = maxOf(1, attackerPower - defenderPower)
+                ))
+            }
+            if (attackerSharpBlade > 0) {
+                add(CombatDamageModifier(
+                    source = CombatDamageModifierSource.SHARP_BLADE,
+                    kind = CombatDamageModifierKind.REPLACEMENT,
+                    amount = attackerSharpBlade
+                ))
+            }
+            if (attacker.id == CardId.ENRAGE && enrageCombatDamage > 1) {
+                add(CombatDamageModifier(
+                    source = CombatDamageModifierSource.ENRAGE,
+                    kind = CombatDamageModifierKind.REPLACEMENT,
+                    amount = enrageCombatDamage
+                ))
+            }
+            if (nextCardDamageBonus > 0) {
+                add(CombatDamageModifier(
+                    source = CombatDamageModifierSource.COMBAT_BONUS,
+                    kind = CombatDamageModifierKind.ADDITIVE,
+                    amount = nextCardDamageBonus
+                ))
+            }
         }
 
-        // BRUTE inflige au minimum 1 dégât en cas de victoire.
-        val baseDamage = when {
-            attackerHasBrute -> maxOf(
-                1,
-                attackerPower - defenderPower,
-                attackerSharpBlade
-            )
-            attackerSharpBlade > 0 -> attackerSharpBlade
-            attacker.id == CardId.ENRAGE -> enrageCombatDamage
-            else -> 1
-        }
-
-        val normalDamage = baseDamage + nextCardDamageBonus
-
-        // Les effets de remplacement restent prioritaires.
-        return replacementDamage ?: normalDamage
+        // Cette API historique ne retourne qu'un montant, pas le motif de victoire.
+        return CombatDamageCalculator.calculate(
+            combatResult = simulatedResult,
+            attacker = simulatedAttacker,
+            modifiers = modifiers
+        ).amount
     }
 
 
@@ -920,15 +974,7 @@ object CardEffectManager {
 
         val goldGain = if (ownerHp < opponentHp) 2 else 1
 
-        return if (ownerIsPlayer) {
-            game.copy(
-                playerGold = game.playerGold + goldGain
-            )
-        } else {
-            game.copy(
-                opponentGold = game.opponentGold + goldGain
-            )
-        }
+        return ResourceManager.gainGold(game, owner, goldGain)
     }
 
     // =========================================================
@@ -1323,17 +1369,11 @@ object CardEffectManager {
         game: GameState,
         owner: ChoiceOwner
     ): GameState {
+        if (game.isFinished) return game
         val ownerIsPlayer = owner == ChoiceOwner.PLAYER
 
-        var recycledGame = DeckManager.reshuffleDiscardIntoDeckIfNeeded(
-            game = game,
-            target = ChoiceOwner.PLAYER
-        )
-
-        recycledGame = DeckManager.reshuffleDiscardIntoDeckIfNeeded(
-            game = recycledGame,
-            target = ChoiceOwner.OPPONENT
-        )
+        val recycledGame = DeckManager.reshuffleBothDiscardsIntoDecksIfNeeded(game)
+        if (recycledGame.isFinished) return recycledGame
 
         val playerDeck = recycledGame.playerDeck
         val opponentDeck = recycledGame.opponentDeck
@@ -1407,7 +1447,7 @@ object CardEffectManager {
             game.opponentHp
         }
 
-        val maxAmount = (hp - 1).coerceIn(0, 2)
+        val maxAmount = hp.coerceIn(0, 2)
 
         return PendingChoice(
             type = "VAMPIRE_DAMAGE_CHOICE",
@@ -1814,8 +1854,11 @@ object CardEffectManager {
     // =========================================================
 
     fun resolvePendingChoice(game: GameState, choice: String): GameState {
+        if (game.isFinished) return game
         val pendingChoice = game.pendingChoice ?: return game
-        val ownerIsPlayer = pendingChoice.owner == ChoiceOwner.PLAYER
+        val actingOwner = pendingChoice.owner
+        val ownerIsPlayer = actingOwner == ChoiceOwner.PLAYER
+        val enemyOwner = if (ownerIsPlayer) ChoiceOwner.OPPONENT else ChoiceOwner.PLAYER
 
         return when (pendingChoice.type) {
 
@@ -1918,21 +1961,22 @@ object CardEffectManager {
                             CardId.BOULETDECANON
                         )
 
-                        if (ownerIsPlayer) {
+                        val createdGame = if (ownerIsPlayer) {
                             game.copy(
-                                playerGold = game.playerGold - 1,
                                 playerDiscard = game.playerDiscard + cannonball,
                                 pendingChoice = null,
                                 infoMessage = null
                             )
                         } else {
                             game.copy(
-                                opponentGold = game.opponentGold - 1,
                                 opponentDiscard = game.opponentDiscard + cannonball,
                                 pendingChoice = null,
                                 infoMessage = null
                             )
                         }
+
+                        ResourceManager.spendGold(createdGame, actingOwner, 1)
+                            ?: game.copy(infoMessage = "Or insuffisant")
                     }
 
                     choice == "DESTROY_ENEMY_CARD" -> {
@@ -1978,25 +2022,26 @@ object CardEffectManager {
                             game.copy(infoMessage = "Destruction impossible")
                         } else {
 
-                            val updatedGame = destruction.game
+                            val paidGame = ResourceManager.spendGold(
+                                game = destruction.game.copy(
+                                    pendingChoice = null,
+                                    infoMessage = null
+                                ),
+                                owner = actingOwner,
+                                amount = 2
+                            ) ?: return game.copy(infoMessage = "Or insuffisant")
 
-                            if (ownerIsPlayer) {
-                                updatedGame.copy(
-                                    playerGold = updatedGame.playerGold - 2,
-                                    opponentHp = (updatedGame.opponentHp - 2)
-                                        .coerceAtLeast(0),
-                                    pendingChoice = null,
-                                    infoMessage = null
+                            if (paidGame.isFinished) return paidGame
+
+                            DamageManager.applyDamage(
+                                game = paidGame,
+                                request = DamageRequest(
+                                    target = enemyOwner,
+                                    type = DamageType.CARD_EFFECT,
+                                    amount = 2,
+                                    origin = DamageOrigin(owner = actingOwner, cardId = CardId.CANONNIER)
                                 )
-                            } else {
-                                updatedGame.copy(
-                                    opponentGold = updatedGame.opponentGold - 2,
-                                    playerHp = (updatedGame.playerHp - 2)
-                                        .coerceAtLeast(0),
-                                    pendingChoice = null,
-                                    infoMessage = null
-                                )
-                            }
+                            ).game
                         }
                     }
 
@@ -2124,6 +2169,7 @@ object CardEffectManager {
                             game = updatedGame,
                             targetIsPlayer = ownerIsPlayer
                         )
+                        if (updatedGame.isFinished) return updatedGame
                     }
 
                     val beastCount = countBeastLink(
@@ -2212,20 +2258,18 @@ object CardEffectManager {
 
                                 if (!destruction.destroyed) {
                                     game.copy(infoMessage = "Destruction impossible")
-                                } else if (ownerIsPlayer) {
-                                    destruction.game.copy(
-                                        playerGold = destruction.game.playerGold - destructionCost,
-                                        pendingChoice = null,
-                                        playerEffectResolved = true,
-                                        infoMessage = null
-                                    )
                                 } else {
-                                    destruction.game.copy(
-                                        opponentGold = destruction.game.opponentGold - destructionCost,
+                                    val resolvedGame = destruction.game.copy(
                                         pendingChoice = null,
-                                        opponentEffectResolved = true,
+                                        playerEffectResolved = ownerIsPlayer || destruction.game.playerEffectResolved,
+                                        opponentEffectResolved = !ownerIsPlayer || destruction.game.opponentEffectResolved,
                                         infoMessage = null
                                     )
+                                    ResourceManager.spendGold(
+                                        game = resolvedGame,
+                                        owner = actingOwner,
+                                        amount = destructionCost
+                                    ) ?: game.copy(infoMessage = "Or insuffisant")
                                 }
                             }
                         }
@@ -2243,23 +2287,29 @@ object CardEffectManager {
                 } else {
                     val useDodge = choice == "DODGE"
 
-                    game.copy(
-                        playerHp = if (ownerIsPlayer && useDodge) {
-                            (game.playerHp - 1).coerceAtLeast(0)
-                        } else game.playerHp,
+                    val paidGame = if (useDodge) {
+                        val payment = DamageManager.payHp(
+                            game = game,
+                            owner = actingOwner,
+                            amount = 1,
+                            origin = DamageOrigin(owner = actingOwner, cardId = CardId.LAMEERRANTE)
+                        ) ?: return game.copy(infoMessage = "PV insuffisants")
+                        payment.game
+                    } else {
+                        game
+                    }
 
-                        opponentHp = if (!ownerIsPlayer && useDodge) {
-                            (game.opponentHp - 1).coerceAtLeast(0)
-                        } else game.opponentHp,
+                    if (paidGame.isFinished) return paidGame
 
+                    paidGame.copy(
                         combatCancelledByDodge =
-                            game.combatCancelledByDodge || useDodge,
+                            paidGame.combatCancelledByDodge || useDodge,
 
                         pendingChoice = null,
                         playerEffectResolved =
-                            if (ownerIsPlayer) true else game.playerEffectResolved,
+                            if (ownerIsPlayer) true else paidGame.playerEffectResolved,
                         opponentEffectResolved =
-                            if (!ownerIsPlayer) true else game.opponentEffectResolved,
+                            if (!ownerIsPlayer) true else paidGame.opponentEffectResolved,
                         infoMessage = null
                     )
                 }
@@ -2778,6 +2828,7 @@ object CardEffectManager {
                             target = pendingChoice.owner,
                             amount = 1
                         )
+                        if (healedGame.isFinished) return healedGame
 
                         if (ownerIsPlayer) {
                             healedGame.copy(
@@ -2796,32 +2847,23 @@ object CardEffectManager {
 
                     "CREATE_SPIDER_EGG" -> {
                         val egg = CardCatalog.getCard(CardId.OEUFDARAIGNEE)
-
-                        if (ownerIsPlayer) {
-                            if (game.playerGold < 2) {
-                                game.copy(infoMessage = "Or insuffisant")
-                            } else {
-                                game.copy(
-                                    playerGold = game.playerGold - 2,
-                                    playerDiscard = game.playerDiscard + egg,
-                                    pendingChoice = null,
-                                    playerEffectResolved = true,
-                                    infoMessage = null
-                                )
-                            }
+                        val createdGame = if (ownerIsPlayer) {
+                            game.copy(
+                                playerDiscard = game.playerDiscard + egg,
+                                pendingChoice = null,
+                                playerEffectResolved = true,
+                                infoMessage = null
+                            )
                         } else {
-                            if (game.opponentGold < 2) {
-                                game.copy(infoMessage = "Or insuffisant")
-                            } else {
-                                game.copy(
-                                    opponentGold = game.opponentGold - 2,
-                                    opponentDiscard = game.opponentDiscard + egg,
-                                    pendingChoice = null,
-                                    opponentEffectResolved = true,
-                                    infoMessage = null
-                                )
-                            }
+                            game.copy(
+                                opponentDiscard = game.opponentDiscard + egg,
+                                pendingChoice = null,
+                                opponentEffectResolved = true,
+                                infoMessage = null
+                            )
                         }
+                        ResourceManager.spendGold(createdGame, actingOwner, 2)
+                            ?: game.copy(infoMessage = "Or insuffisant")
                     }
 
                     else -> {
@@ -2956,6 +2998,7 @@ object CardEffectManager {
                             game = game,
                             targetIsPlayer = !ownerIsPlayer
                         )
+                        if (updatedGame.isFinished) return updatedGame
 
                         if (ownerIsPlayer) {
                             updatedGame.copy(
@@ -3041,46 +3084,46 @@ object CardEffectManager {
                 } else {
 
                     when {
-                    choice == "PASS" -> {
-                        game.copy(
-                            pendingChoice = null,
-                            infoMessage = null
-                        )
-                    }
-
-                    choice.startsWith("DISCARD:") -> {
-                        val index = choice.removePrefix("DISCARD:").toIntOrNull()
-
-                        val ownerSide = if (ownerIsPlayer) {
-                            CardDestroyManager.Side.PLAYER
-                        } else {
-                            CardDestroyManager.Side.OPPONENT
-                        }
-
-                        val destruction = if (index != null) {
-                            CardDestroyManager.destroyForReplacement(
-                                game = game,
-                                owner = ownerSide,
-                                zone = CardDestroyManager.Zone.DISCARD,
-                                index = index,
-                                bypassFiveCardRule = true
-                            )
-                        } else null
-
-                        if (destruction?.destroyed == true) {
-                            destruction.game.copy(
+                        choice == "PASS" -> {
+                            game.copy(
                                 pendingChoice = null,
                                 infoMessage = null
                             )
-                        } else {
-                            game.copy(
-                                infoMessage = "Destruction impossible"
-                            )
                         }
-                    }
 
-                    else -> game.copy(infoMessage = "Choix invalide")
-                }
+                        choice.startsWith("DISCARD:") -> {
+                            val index = choice.removePrefix("DISCARD:").toIntOrNull()
+
+                            val ownerSide = if (ownerIsPlayer) {
+                                CardDestroyManager.Side.PLAYER
+                            } else {
+                                CardDestroyManager.Side.OPPONENT
+                            }
+
+                            val destruction = if (index != null) {
+                                CardDestroyManager.destroyForReplacement(
+                                    game = game,
+                                    owner = ownerSide,
+                                    zone = CardDestroyManager.Zone.DISCARD,
+                                    index = index,
+                                    bypassFiveCardRule = true
+                                )
+                            } else null
+
+                            if (destruction?.destroyed == true) {
+                                destruction.game.copy(
+                                    pendingChoice = null,
+                                    infoMessage = null
+                                )
+                            } else {
+                                game.copy(
+                                    infoMessage = "Destruction impossible"
+                                )
+                            }
+                        }
+
+                        else -> game.copy(infoMessage = "Choix invalide")
+                    }
                 }
             }
 
@@ -3235,38 +3278,45 @@ object CardEffectManager {
             "VAMPIRE_DAMAGE_CHOICE" -> {
                 val amount = choice.removePrefix("HP:").toIntOrNull()
 
-                val ownerHp = if (ownerIsPlayer) {
-                    game.playerHp
-                } else {
-                    game.opponentHp
-                }
-
                 if (
                     choice !in pendingChoice.options ||
                     amount == null ||
-                    amount !in 0..2 ||
-                    amount >= ownerHp
+                    amount !in 0..2
                 ) {
                     return game.copy(infoMessage = "Choix invalide")
                 }
 
-                if (ownerIsPlayer) {
-                    game.copy(
-                        playerHp = game.playerHp - amount,
-                        opponentHp = maxOf(0, game.opponentHp - amount),
-                        pendingChoice = null,
-                        playerEffectResolved = true,
-                        infoMessage = null
+                val origin = DamageOrigin(owner = actingOwner, cardId = CardId.SEIGNEURVAMPIRE)
+
+                val payment = DamageManager.payHp(
+                    game = game,
+                    owner = actingOwner,
+                    amount = amount,
+                    origin = origin
+                ) ?: return game.copy(infoMessage = "Choix invalide")
+
+                if (payment.game.isFinished) return payment.game
+
+                // L'attaque utilise le montant choisi, même si le Vampire
+                // a bénéficié d'une protection pendant son paiement.
+                val attack = DamageManager.applyDamage(
+                    game = payment.game,
+                    request = DamageRequest(
+                        target = enemyOwner,
+                        type = DamageType.CARD_EFFECT,
+                        amount = amount,
+                        origin = origin
                     )
-                } else {
-                    game.copy(
-                        opponentHp = game.opponentHp - amount,
-                        playerHp = maxOf(0, game.playerHp - amount),
-                        pendingChoice = null,
-                        opponentEffectResolved = true,
-                        infoMessage = null
-                    )
-                }
+                )
+
+                if (attack.game.isFinished) return attack.game
+
+                attack.game.copy(
+                    pendingChoice = null,
+                    playerEffectResolved = ownerIsPlayer || attack.game.playerEffectResolved,
+                    opponentEffectResolved = !ownerIsPlayer || attack.game.opponentEffectResolved,
+                    infoMessage = null
+                )
             }
 
             "VAMPIRE_DESTROY_CHOICE" -> {
@@ -3356,15 +3406,7 @@ object CardEffectManager {
 
                             val rewardedGame = when (pendingChoice.cardId) {
                                 CardId.AGILE.name -> {
-                                    if (ownerIsPlayer) {
-                                        destroyedGame.copy(
-                                            playerGold = destroyedGame.playerGold + 2
-                                        )
-                                    } else {
-                                        destroyedGame.copy(
-                                            opponentGold = destroyedGame.opponentGold + 2
-                                        )
-                                    }
+                                    ResourceManager.gainGold(destroyedGame, actingOwner, 2)
                                 }
 
                                 CardId.SEIGNEURVAMPIRE.name -> {
@@ -3384,15 +3426,15 @@ object CardEffectManager {
                                 }
 
                                 CardId.DEVINDESTENEBRES.name -> {
-                                    if (ownerIsPlayer) {
-                                        destroyedGame.copy(
-                                            opponentHp = maxOf(0, destroyedGame.opponentHp - 1)
+                                    DamageManager.applyDamage(
+                                        game = destroyedGame,
+                                        request = DamageRequest(
+                                            target = enemyOwner,
+                                            type = DamageType.CARD_EFFECT,
+                                            amount = 1,
+                                            origin = DamageOrigin(owner = actingOwner, cardId = CardId.DEVINDESTENEBRES)
                                         )
-                                    } else {
-                                        destroyedGame.copy(
-                                            playerHp = maxOf(0, destroyedGame.playerHp - 1)
-                                        )
-                                    }
+                                    ).game
                                 }
 
                                 CardId.OEIL.name -> {
@@ -3404,15 +3446,7 @@ object CardEffectManager {
                                 }
 
                                 CardId.GARDEVAUDOU.name -> {
-                                    if (ownerIsPlayer) {
-                                        destroyedGame.copy(
-                                            playerGold = destroyedGame.playerGold + 3
-                                        )
-                                    } else {
-                                        destroyedGame.copy(
-                                            opponentGold = destroyedGame.opponentGold + 3
-                                        )
-                                    }
+                                    ResourceManager.gainGold(destroyedGame, actingOwner, 3)
                                 }
 
                                 CardId.CONTAGIEUX.name -> {
@@ -3430,6 +3464,8 @@ object CardEffectManager {
 
                                 else -> destroyedGame
                             }
+
+                            if (rewardedGame.isFinished) return rewardedGame
 
                             val completedGame = rewardedGame.copy(
                                 pendingChoice = null,
@@ -3790,6 +3826,7 @@ object CardEffectManager {
                                     target = pendingChoice.owner,
                                     amount = healAmount
                                 )
+                                if (healedGame.isFinished) return healedGame
 
                                 if (ownerIsPlayer) {
                                     healedGame.copy(
@@ -3922,15 +3959,7 @@ object CardEffectManager {
                 val updatedGame = when {
 
                     choice == "COLLECT" -> {
-                        if (ownerIsPlayer) {
-                            clearedGame.copy(
-                                playerGold = clearedGame.playerGold + 1
-                            )
-                        } else {
-                            clearedGame.copy(
-                                opponentGold = clearedGame.opponentGold + 1
-                            )
-                        }
+                        ResourceManager.gainGold(clearedGame, owner, 1)
                     }
 
                     choice == "BURN" -> {
@@ -3986,6 +4015,8 @@ object CardEffectManager {
                         return game.copy(infoMessage = "Choix invalide")
                     }
                 }
+
+                if (updatedGame.isFinished) return updatedGame
 
                 updatedGame.copy(
                     pendingChoice = null,
@@ -4079,13 +4110,16 @@ object CardEffectManager {
                                 )
 
                             var workingGame = game.copy(
-                                opponentDiscard = game.opponentDiscard + oldOpponentCard
+                                opponentDiscard = game.opponentDiscard + oldOpponentCard,
+                                lastOpponentCard = null,
+                                opponentDisplayedTurnCard = null
                             )
 
                             workingGame = DeckManager.reshuffleDiscardIntoDeckIfNeeded(
                                 game = workingGame,
                                 target = ChoiceOwner.OPPONENT
                             )
+                            if (workingGame.isFinished) return workingGame
 
                             val newOpponentCard = workingGame.opponentDeck.firstOrNull()
                                 ?: return workingGame.copy(
@@ -4113,13 +4147,16 @@ object CardEffectManager {
                                 )
 
                             var workingGame = game.copy(
-                                playerDiscard = game.playerDiscard + oldPlayerCard
+                                playerDiscard = game.playerDiscard + oldPlayerCard,
+                                lastPlayerCard = null,
+                                playerDisplayedTurnCard = null
                             )
 
                             workingGame = DeckManager.reshuffleDiscardIntoDeckIfNeeded(
                                 game = workingGame,
                                 target = ChoiceOwner.PLAYER
                             )
+                            if (workingGame.isFinished) return workingGame
 
                             val newPlayerCard = workingGame.playerDeck.firstOrNull()
                                 ?: return workingGame.copy(
@@ -4205,40 +4242,59 @@ object CardEffectManager {
 
                             else -> {
                                 val updatedOptions = purchasedOptions + choice
+                                val purchasedDamage = when (choice) {
+                                    "ENRAGE_COMBAT_2" -> 2
+                                    "ENRAGE_COMBAT_3" -> 3
+                                    else -> 1
+                                }
 
-                                val updatedGame = if (ownerIsPlayer) {
+                                val withPurchasedOption = if (ownerIsPlayer) {
                                     game.copy(
-                                        playerGold = gold - cost,
                                         playerEnragePurchasedOptions = updatedOptions,
-                                        playerEnrageCombatDamage = when (choice) {
-                                            "ENRAGE_COMBAT_2" -> 2
-                                            "ENRAGE_COMBAT_3" -> 3
-                                            else -> game.playerEnrageCombatDamage
-                                        },
-                                        opponentHp = when (choice) {
-                                            "ENRAGE_DIRECT_1" -> maxOf(0, game.opponentHp - 1)
-                                            "ENRAGE_DIRECT_2" -> maxOf(0, game.opponentHp - 2)
-                                            else -> game.opponentHp
-                                        },
+                                        playerEnrageCombatDamage = maxOf(
+                                            game.playerEnrageCombatDamage, purchasedDamage
+                                        ),
                                         infoMessage = null
                                     )
                                 } else {
                                     game.copy(
-                                        opponentGold = gold - cost,
                                         opponentEnragePurchasedOptions = updatedOptions,
-                                        opponentEnrageCombatDamage = when (choice) {
-                                            "ENRAGE_COMBAT_2" -> 2
-                                            "ENRAGE_COMBAT_3" -> 3
-                                            else -> game.opponentEnrageCombatDamage
-                                        },
-                                        playerHp = when (choice) {
-                                            "ENRAGE_DIRECT_1" -> maxOf(0, game.playerHp - 1)
-                                            "ENRAGE_DIRECT_2" -> maxOf(0, game.playerHp - 2)
-                                            else -> game.playerHp
-                                        },
+                                        opponentEnrageCombatDamage = maxOf(
+                                            game.opponentEnrageCombatDamage, purchasedDamage
+                                        ),
                                         infoMessage = null
                                     )
                                 }
+
+                                val paidGame = ResourceManager.spendGold(
+                                    game = withPurchasedOption,
+                                    owner = actingOwner,
+                                    amount = cost
+                                ) ?: return game.copy(infoMessage = "Or insuffisant")
+
+                                if (paidGame.isFinished) return paidGame
+
+                                val directDamage = when (choice) {
+                                    "ENRAGE_DIRECT_1" -> 1
+                                    "ENRAGE_DIRECT_2" -> 2
+                                    else -> 0
+                                }
+
+                                val updatedGame = if (directDamage > 0) {
+                                    DamageManager.applyDamage(
+                                        game = paidGame,
+                                        request = DamageRequest(
+                                            target = enemyOwner,
+                                            type = DamageType.CARD_EFFECT,
+                                            amount = directDamage,
+                                            origin = DamageOrigin(owner = actingOwner, cardId = CardId.ENRAGE)
+                                        )
+                                    ).game
+                                } else {
+                                    paidGame
+                                }
+
+                                if (updatedGame.isFinished) return updatedGame
 
                                 updatedGame.copy(
                                     pendingChoice = buildEnragePendingChoice(
@@ -4271,12 +4327,17 @@ object CardEffectManager {
                                     infoMessage = "Or insuffisant"
                                 )
                             } else {
-                                val updatedGame = game.copy(
-                                    playerGold = game.playerGold - 1,
-                                    playerCurrentCardPowerBonus =
-                                        game.playerCurrentCardPowerBonus + 1,
-                                    infoMessage = null
-                                )
+                                val updatedGame = ResourceManager.spendGold(
+                                    game = game.copy(
+                                        playerCurrentCardPowerBonus =
+                                            game.playerCurrentCardPowerBonus + 1,
+                                        infoMessage = null
+                                    ),
+                                    owner = actingOwner,
+                                    amount = 1
+                                ) ?: return game.copy(infoMessage = "Or insuffisant")
+
+                                if (updatedGame.isFinished) return updatedGame
 
                                 updatedGame.copy(
                                     pendingChoice = buildExperienceLaboratoirePendingChoice(
@@ -4291,12 +4352,17 @@ object CardEffectManager {
                                     infoMessage = "Or insuffisant"
                                 )
                             } else {
-                                val updatedGame = game.copy(
-                                    opponentGold = game.opponentGold - 1,
-                                    opponentCurrentCardPowerBonus =
-                                        game.opponentCurrentCardPowerBonus + 1,
-                                    infoMessage = null
-                                )
+                                val updatedGame = ResourceManager.spendGold(
+                                    game = game.copy(
+                                        opponentCurrentCardPowerBonus =
+                                            game.opponentCurrentCardPowerBonus + 1,
+                                        infoMessage = null
+                                    ),
+                                    owner = actingOwner,
+                                    amount = 1
+                                ) ?: return game.copy(infoMessage = "Or insuffisant")
+
+                                if (updatedGame.isFinished) return updatedGame
 
                                 updatedGame.copy(
                                     pendingChoice = buildExperienceLaboratoirePendingChoice(
@@ -4323,11 +4389,16 @@ object CardEffectManager {
                                     infoMessage = "BRUTE déjà actif"
                                 )
                             } else {
-                                val updatedGame = game.copy(
-                                    playerGold = game.playerGold - 2,
-                                    playerCurrentCardHasBruteBonus = true,
-                                    infoMessage = null
-                                )
+                                val updatedGame = ResourceManager.spendGold(
+                                    game = game.copy(
+                                        playerCurrentCardHasBruteBonus = true,
+                                        infoMessage = null
+                                    ),
+                                    owner = actingOwner,
+                                    amount = 2
+                                ) ?: return game.copy(infoMessage = "Or insuffisant")
+
+                                if (updatedGame.isFinished) return updatedGame
 
                                 updatedGame.copy(
                                     pendingChoice = buildExperienceLaboratoirePendingChoice(
@@ -4346,11 +4417,16 @@ object CardEffectManager {
                                     infoMessage = "BRUTE déjà actif"
                                 )
                             } else {
-                                val updatedGame = game.copy(
-                                    opponentGold = game.opponentGold - 2,
-                                    opponentCurrentCardHasBruteBonus = true,
-                                    infoMessage = null
-                                )
+                                val updatedGame = ResourceManager.spendGold(
+                                    game = game.copy(
+                                        opponentCurrentCardHasBruteBonus = true,
+                                        infoMessage = null
+                                    ),
+                                    owner = actingOwner,
+                                    amount = 2
+                                ) ?: return game.copy(infoMessage = "Or insuffisant")
+
+                                if (updatedGame.isFinished) return updatedGame
 
                                 updatedGame.copy(
                                     pendingChoice = buildExperienceLaboratoirePendingChoice(

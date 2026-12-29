@@ -2021,16 +2021,16 @@ object GameManager {
         val rune = SoloRuneCatalog.findById(runeId)
             ?: return@withGameLock game
 
-        var updatedGame = applyRuneEffect(
+        val consumedGame = consumeRune(
             game = game,
             owner = owner,
-            rune = rune
+            runeId = runeId
         )
 
-        updatedGame = consumeRune(
-            game = updatedGame,
+        var updatedGame = applyRuneEffect(
+            game = consumedGame,
             owner = owner,
-            runeId = runeId
+            rune = rune
         )
 
         updatedGame = if (updatedGame.isFinished) {
@@ -2150,10 +2150,9 @@ object GameManager {
             }
 
             CardId.MUSICIEN -> {
-                when (owner) {
+                val discardedGame = when (owner) {
                     ChoiceOwner.PLAYER -> {
                         game.copy(
-                            playerGold = game.playerGold + 1,
                             playerAmbush = game.playerAmbush.filterIndexed { index, _ ->
                                 index != tacticalCardIndex
                             },
@@ -2164,7 +2163,6 @@ object GameManager {
 
                     ChoiceOwner.OPPONENT -> {
                         game.copy(
-                            opponentGold = game.opponentGold + 1,
                             opponentAmbush = game.opponentAmbush.filterIndexed { index, _ ->
                                 index != tacticalCardIndex
                             },
@@ -2173,6 +2171,12 @@ object GameManager {
                         )
                     }
                 }
+
+                ResourceManager.gainGold(
+                    game = discardedGame,
+                    target = owner,
+                    amount = 1
+                )
             }
 
             CardId.REINEARAIGNEE -> {
@@ -2376,15 +2380,12 @@ object GameManager {
             }
 
             SoloRuneEffectType.GAIN_GOLD_AND_SCRY -> {
-                val gameWithGold = when (owner) {
-                    ChoiceOwner.PLAYER -> game.copy(
-                        playerGold = game.playerGold + 1
-                    )
-
-                    ChoiceOwner.OPPONENT -> game.copy(
-                        opponentGold = game.opponentGold + 1
-                    )
-                }
+                val gameWithGold = ResourceManager.gainGold(
+                    game = game,
+                    target = owner,
+                    amount = 1
+                )
+                if (gameWithGold.isFinished) return gameWithGold
 
                 CardEffectManager.startScry(
                     game = gameWithGold,
@@ -2398,15 +2399,11 @@ object GameManager {
             }
 
             SoloRuneEffectType.GAIN_GOLD -> {
-                when (owner) {
-                    ChoiceOwner.PLAYER -> game.copy(
-                        playerGold = game.playerGold + rune.value
-                    )
-
-                    ChoiceOwner.OPPONENT -> game.copy(
-                        opponentGold = game.opponentGold + rune.value
-                    )
-                }
+                ResourceManager.gainGold(
+                    game = game,
+                    target = owner,
+                    amount = rune.value
+                )
             }
 
             SoloRuneEffectType.BLOCK_OPPONENT_CARD_EFFECT -> {
@@ -2450,15 +2447,12 @@ object GameManager {
 
                 // L'adversaire perd 1 Or.
                 // On ne descend jamais sous 0.
-                val gameAfterGoldLoss = when (target) {
-                    ChoiceOwner.PLAYER -> game.copy(
-                        playerGold = maxOf(0, game.playerGold - 1)
-                    )
-
-                    ChoiceOwner.OPPONENT -> game.copy(
-                        opponentGold = maxOf(0, game.opponentGold - 1)
-                    )
-                }
+                val gameAfterGoldLoss = ResourceManager.loseGold(
+                    game = game,
+                    target = target,
+                    amount = 1
+                )
+                if (gameAfterGoldLoss.isFinished) return gameAfterGoldLoss
 
                 // Scrutage sombre :
                 // le propriétaire de la rune prend les décisions,
@@ -3617,9 +3611,14 @@ object GameManager {
             isPlayer
         )
 
-        val afterPurchaseWithoutLog = if (isPlayer) {
+        val owner = if (isPlayer) {
+            ChoiceOwner.PLAYER
+        } else {
+            ChoiceOwner.OPPONENT
+        }
+
+        val purchaseGame = if (isPlayer) {
             afterCountIncrement.copy(
-                playerGold = game.playerGold - effectiveCost,
                 playerDiscard = game.playerDiscard + entry.card,
                 shopEntries = updatedShopEntries,
                 seasonMercenaryDeck = remainingMercenaryDeck,
@@ -3630,12 +3629,7 @@ object GameManager {
                 playerPendingShopPurchaseSlotIndex = null
             )
         } else {
-            val shouldKeepAiTarget =
-                game.tavernType == TavernType.SHARED &&
-                        (game.mode == "TRAINING" || game.mode == "SOLO")
-
             afterCountIncrement.copy(
-                opponentGold = game.opponentGold - effectiveCost,
                 opponentDiscard = game.opponentDiscard + entry.card,
                 shopEntries = updatedShopEntries,
                 seasonMercenaryDeck = remainingMercenaryDeck,
@@ -3643,36 +3637,45 @@ object GameManager {
                     if (boughtCardIsSeasonMercenary) true else game.opponentBoughtSeasonMercenary,
                 opponentShopStatus = ShopPurchaseStatus.PURCHASE_COMPLETED,
                 opponentPendingShopPurchaseSlotIndex = null,
-                opponentPendingShopPurchaseCardId = if (shouldKeepAiTarget) {
-                    chooseRandomShopTargetCardId(
-                        game = afterCountIncrement.copy(
-                            opponentGold = game.opponentGold - effectiveCost,
-                            opponentDiscard = game.opponentDiscard + entry.card,
-                            shopEntries = updatedShopEntries,
-                            opponentShopStatus = ShopPurchaseStatus.PURCHASE_COMPLETED
-                        ),
-                        excludeCardId = pendingCardId
-                    )
-                } else {
-                    null
-                }
+                opponentPendingShopPurchaseCardId = null
             )
         }
 
-        val afterPurchase = GameLogManager.purchase(
-            game = afterPurchaseWithoutLog,
-            buyer = if (isPlayer) "PLAYER" else "OPPONENT",
+        val loggedPurchase = GameLogManager.purchase(
+            game = purchaseGame,
+            buyer = owner.name,
             cardId = entry.card.id.name
         )
-        val afterPurchaseWithConsumedAmbush = consumeShopCostAmbushCards(
-            game = afterPurchase,
+
+        // Le déplacement des cartes de réduction/majoration du prix
+        // fait partie de l'achat, au même titre que la carte acquise.
+        val purchaseWithConsumedAmbush = consumeShopCostAmbushCards(
+            game = loggedPurchase,
             isPlayer = isPlayer
         )
 
-        val owner = if (isPlayer) {
-            ChoiceOwner.PLAYER
+        val paidPurchase = ResourceManager.spendGold(
+            game = purchaseWithConsumedAmbush,
+            owner = owner,
+            amount = effectiveCost
+        ) ?: return game
+
+        if (paidPurchase.isFinished) return paidPurchase
+
+        val shouldKeepAiTarget =
+            !isPlayer &&
+                    game.tavernType == TavernType.SHARED &&
+                    (game.mode == "TRAINING" || game.mode == "SOLO")
+
+        val afterPurchaseWithConsumedAmbush = if (shouldKeepAiTarget) {
+            paidPurchase.copy(
+                opponentPendingShopPurchaseCardId = chooseRandomShopTargetCardId(
+                    game = paidPurchase,
+                    excludeCardId = pendingCardId
+                )
+            )
         } else {
-            ChoiceOwner.OPPONENT
+            paidPurchase
         }
 
         val afterAutomaticPurchaseEffects = applyAutomaticPurchaseEffects(
@@ -4307,21 +4310,13 @@ object GameManager {
                     playerDeck = playerDeck,
                     opponentDeck = opponentDeck,
                     playerDiscard = playerDiscard,
-                    opponentDiscard = opponentDiscard
+                    opponentDiscard = opponentDiscard,
+                    lastPlayerCard = null,
+                    lastOpponentCard = null
                 )
 
-                recycleGame = DeckManager.reshuffleDiscardIntoDeckIfNeeded(
-                    game = recycleGame,
-                    target = ChoiceOwner.PLAYER
-                )
-                if (recycleGame.isFinished) {
-                    storeGameState(gameId, recycleGame)
-                    return@withGameLock recycleGame
-                }
-
-                recycleGame = DeckManager.reshuffleDiscardIntoDeckIfNeeded(
-                    game = recycleGame,
-                    target = ChoiceOwner.OPPONENT
+                recycleGame = DeckManager.reshuffleBothDiscardsIntoDecksIfNeeded(
+                    game = recycleGame
                 )
                 if (recycleGame.isFinished) {
                     storeGameState(gameId, recycleGame)
@@ -4332,9 +4327,6 @@ object GameManager {
                 opponentDeck = recycleGame.opponentDeck
                 playerDiscard = recycleGame.playerDiscard
                 opponentDiscard = recycleGame.opponentDiscard
-
-                val newPlayerGold = recycleGame.playerGold
-                val newOpponentGold = recycleGame.opponentGold
 
                 val playerCard = playerDeck.firstOrNull()
                 val opponentCard = opponentDeck.firstOrNull()
@@ -4384,8 +4376,6 @@ object GameManager {
                         opponentDeck = opponentDeck,
                         playerDiscard = playerDiscard,
                         opponentDiscard = opponentDiscard,
-                        playerGold = newPlayerGold,
-                        opponentGold = newOpponentGold,
                         lastPlayerCard = null,
                         lastOpponentCard = null,
                         playerEffectResolved = false,
@@ -4399,8 +4389,6 @@ object GameManager {
                             opponentDeck = opponentDeck.drop(1),
                             playerDiscard = playerDiscard,
                             opponentDiscard = opponentDiscard,
-                            playerGold = newPlayerGold,
-                            opponentGold = newOpponentGold,
                             lastPlayerCard = playerCard,
                             lastOpponentCard = opponentCard,
 
@@ -4412,8 +4400,6 @@ object GameManager {
 
                             playerDisplayedTurnCard = playerCard,
                             opponentDisplayedTurnCard = opponentCard,
-                            playerAmbassadriceTurnStartHp = game.playerHp,
-                            opponentAmbassadriceTurnStartHp = game.opponentHp,
 
                             playerCurrentCardPowerBonus = game.playerNextCardPowerBonus + playerPredictionPowerBonus,
                             opponentCurrentCardPowerBonus = game.opponentNextCardPowerBonus + opponentPredictionPowerBonus,
@@ -5102,43 +5088,9 @@ object GameManager {
                             playerCurrentCardHasBruteBonus = false,
                             opponentCurrentCardHasBruteBonus = false
                         )
-                        val playerHasAmbassadriceInDiscard =
-                            workingGame.playerDiscard.any { it.id == CardId.AMBASSADRICE }
-
-                        val opponentHasAmbassadriceInDiscard =
-                            workingGame.opponentDiscard.any { it.id == CardId.AMBASSADRICE }
-
-                        val playerTurnStartHp = workingGame.playerAmbassadriceTurnStartHp
-                        val opponentTurnStartHp = workingGame.opponentAmbassadriceTurnStartHp
-
-                        val protectedPlayerHp = if (
-                            (playerHasAmbassadriceInDiscard || workingGame.playerPaladinProtectionActive) &&
-                            playerTurnStartHp != null
-                        ) {
-                            maxOf(
-                                workingGame.playerHp,
-                                playerTurnStartHp - 1
-                            )
-                        } else {
-                            workingGame.playerHp
-                        }
-
-                        val protectedOpponentHp = if (
-                            (opponentHasAmbassadriceInDiscard || workingGame.opponentPaladinProtectionActive) &&
-                            opponentTurnStartHp != null
-                        ) {
-                            maxOf(
-                                workingGame.opponentHp,
-                                opponentTurnStartHp - 1
-                            )
-                        } else {
-                            workingGame.opponentHp
-                        }
-
-                        workingGame = workingGame.copy(
-                            playerHp = protectedPlayerHp,
-                            opponentHp = protectedOpponentHp
-                        )
+                        // Les protections et restitutions sont intégralement
+                        // résolues par DamageManager lors des actions concernées.
+                        // Ne jamais réappliquer ici un plancher de PV.
 
                         workingGame = WinConditionManager.finalizeIfNeeded(workingGame)
 
@@ -5303,8 +5255,6 @@ object GameManager {
                         },
 
                         pendingChoice = null,
-                        playerAmbassadriceTurnStartHp = null,
-                        opponentAmbassadriceTurnStartHp = null,
                         playerPaladinProtectionActive = false,
                         opponentPaladinProtectionActive = false,
                         combatDamageToPlayer = 0,

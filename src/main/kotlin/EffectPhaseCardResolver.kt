@@ -387,7 +387,7 @@ object EffectPhaseCardResolver {
                     game.opponentHp
                 }
 
-                if (hp <= 1) {
+                if (hp <= 0) {
                     game
                 } else {
                     game.copy(

@@ -123,6 +123,23 @@ object DamageManager {
     }
 
     /**
+     * Calcul pur partagé entre résolution et prévision.
+     * Ne consomme pas de protection et ne modifie pas la partie.
+     */
+    private fun damageAfterProtections(
+        amount: Int,
+        lostPreviously: Int,
+        protections: List<HpLossProtection>
+    ): Int {
+        if (protections.isEmpty()) return amount
+
+        val remainingAllowance =
+            (PROTECTED_TURN_HP_LOSS_LIMIT - lostPreviously).coerceAtLeast(0)
+
+        return minOf(amount, remainingAllowance)
+    }
+
+    /**
      * Dégâts obligatoires ou directs, y compris auto-infligés.
      * Peut entraîner une défaite par perte de PV.
      */
@@ -136,15 +153,15 @@ object DamageManager {
     /**
      * Validation du montant CHOISI pour un paiement volontaire en PV.
      *
-     * La protection pourra réduire la perte réelle, mais elle ne
-     * permet pas de choisir un coût autrement interdit.
-     * Pour le Vampire, allowLethal doit être false.
+     * Le joueur peut choisir de dépenser son dernier PV : le paiement
+     * peut donc entraîner sa défaite. La protection peut réduire la
+     * perte réelle, mais le montant choisi ne dépasse jamais ses PV.
+     * L'IA doit éviter les paiements effectivement fatals.
      */
     fun canPayHp(
         game: GameState,
         owner: ChoiceOwner,
-        amount: Int,
-        allowLethal: Boolean
+        amount: Int
     ): Boolean {
         if (game.isFinished || amount < 0) return false
 
@@ -152,11 +169,29 @@ object DamageManager {
 
         if (availableHp <= 0) return false
 
-        return if (allowLethal) {
-            amount <= availableHp
-        } else {
-            amount < availableHp
-        }
+        return amount <= availableHp
+    }
+
+    /**
+     * Prévision réservée aux décisions de l'IA.
+     * Le paiement peut être autorisé par les règles mais être fatal.
+     * Cette fonction tient compte des protections réellement actives
+     * et des pertes du tour, sans résoudre ni enregistrer le paiement.
+     */
+    fun canPayHpAndSurvive(
+        game: GameState,
+        owner: ChoiceOwner,
+        amount: Int
+    ): Boolean {
+        if (!canPayHp(game, owner, amount)) return false
+
+        val effectiveLoss = damageAfterProtections(
+            amount = amount,
+            lostPreviously = hpLostThisTurn(game, owner),
+            protections = activeProtections(game, owner)
+        )
+
+        return effectiveLoss < ResourceManager.hp(game, owner)
     }
 
     /**
@@ -169,10 +204,9 @@ object DamageManager {
         game: GameState,
         owner: ChoiceOwner,
         amount: Int,
-        allowLethal: Boolean,
         origin: DamageOrigin = DamageOrigin(owner = owner)
     ): DamageApplicationResult? {
-        if (!canPayHp(game, owner, amount, allowLethal)) return null
+        if (!canPayHp(game, owner, amount)) return null
 
         return resolveHpLoss(
             game = game,
@@ -208,14 +242,11 @@ object DamageManager {
         val lostPreviously = hpLostThisTurn(game, target)
         val protections = activeProtections(game, target)
 
-        val afterProtection = if (protections.isEmpty()) {
-            request.amount
-        } else {
-            val remainingAllowance =
-                (PROTECTED_TURN_HP_LOSS_LIMIT - lostPreviously).coerceAtLeast(0)
-
-            minOf(request.amount, remainingAllowance)
-        }
+        val afterProtection = damageAfterProtections(
+            amount = request.amount,
+            lostPreviously = lostPreviously,
+            protections = protections
+        )
 
         val blocked = request.amount - afterProtection
         val actualLoss = minOf(afterProtection, hpBefore)

@@ -806,6 +806,12 @@ object TrainingAiPendingChoiceResolver {
                 }
             }
 
+            // LAME ERRANTE — conserver la stratégie actuelle (esquiver
+            // si possible), mais respecter les options sûres de l'IA.
+            "LAME_ERRANTE_DODGE" -> {
+                if ("DODGE" in pendingChoice.options) "DODGE" else "PASS"
+            }
+
             "VAMPIRE_DAMAGE_CHOICE" -> {
                 val ownerIsPlayer =
                     pendingChoice.owner == ChoiceOwner.PLAYER
@@ -858,13 +864,13 @@ object TrainingAiPendingChoiceResolver {
                     else -> 2
                 }
 
-                val option = "HP:$amount"
-
-                if (option in pendingChoice.options) {
-                    option
-                } else {
-                    "HP:0"
-                }
+                // Choisir le meilleur montant autorisé sans dépasser
+                // la préférence stratégique ci-dessus. Le filtre commun
+                // a déjà retiré les paiements réellement fatals.
+                (amount downTo 0)
+                    .map { "HP:$it" }
+                    .firstOrNull { it in pendingChoice.options }
+                    ?: "HP:0"
             }
 
             "VAMPIRE_DESTROY_CHOICE" -> {
