@@ -284,5 +284,9 @@ data class GameStateResponse(
 
     // Disponibilités du seul joueur destinataire, dans son menu déclaré.
     val availableTokenActionIds: List<String> = emptyList(),
-    val availableDiscardActionCardIds: List<String> = emptyList()
+    val availableDiscardActionCardIds: List<String> = emptyList(),
+
+    // Cosmétiques équipés à la création de la partie, ordre serveur.
+    val playerCosmetics: DuelCosmeticSnapshot? = null,
+    val opponentCosmetics: DuelCosmeticSnapshot? = null
 )

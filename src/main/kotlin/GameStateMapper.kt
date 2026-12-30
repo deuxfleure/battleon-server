@@ -97,6 +97,8 @@ object GameStateMapper {
 
             playerUserId = state.playerUserId,
             opponentUserId = state.opponentUserId,
+            playerCosmetics = state.playerCosmetics,
+            opponentCosmetics = state.opponentCosmetics,
 
             // =============================================
             // 6. RESSOURCES PRINCIPALES

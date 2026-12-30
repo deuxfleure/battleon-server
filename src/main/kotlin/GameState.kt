@@ -600,6 +600,13 @@ data class GameState(
     val playerTavern: IndividualTavern? = null,
     val opponentTavern: IndividualTavern? = null,
 
+    // =========================================================
+    // 21. Cosmetics
+    // =========================================================
+
+    val playerCosmetics: DuelCosmeticSnapshot? = null,
+    val opponentCosmetics: DuelCosmeticSnapshot? = null,
+
 )
 
 @Serializable

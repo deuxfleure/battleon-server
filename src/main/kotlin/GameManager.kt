@@ -268,6 +268,23 @@ object GameManager {
     // 3. CRÉATION DE PARTIE
     // =========================================================
 
+    /**
+     * Point d'enregistrement commun des nouvelles parties : les choix visuels
+     * sont figés côté serveur avant que la partie puisse être consultée.
+     */
+    private fun registerNewGame(game: GameState): GameState {
+        val (playerCosmetics, opponentCosmetics) = DuelCosmeticSnapshotService.capture(
+            playerUserId = game.playerUserId,
+            opponentUserId = game.opponentUserId
+        )
+        val initializedGame = game.copy(
+            playerCosmetics = playerCosmetics,
+            opponentCosmetics = opponentCosmetics
+        )
+        games[initializedGame.gameId] = initializedGame
+        return initializedGame
+    }
+
     fun createTrainingGame(
         playerUserId: Int,
         playerName: String,
@@ -351,8 +368,7 @@ object GameManager {
             infoMessage = null
         )
 
-        games[game.gameId] = game
-        return game
+        return registerNewGame(game)
     }
 
     fun createTrainingGameWithForcedShopCard(
@@ -440,8 +456,7 @@ object GameManager {
             infoMessage = null
         )
 
-        games[game.gameId] = game
-        return game
+        return registerNewGame(game)
     }
     fun createDuelGame(
         playerUserId: Int,
@@ -536,8 +551,7 @@ object GameManager {
             infoMessage = null
         )
 
-        games[game.gameId] = game
-        return game
+        return registerNewGame(game)
     }
 
     // =========================================================
@@ -638,9 +652,7 @@ object GameManager {
             opponentAvailableSpiderCardIds = opponentSpiderCardIds
         )
 
-        games[game.gameId] = game
-
-        return game
+        return registerNewGame(game)
     }
 
     // =========================================================
@@ -779,8 +791,7 @@ object GameManager {
             infoMessage = null
         )
 
-        games[game.gameId] = game
-        return game
+        return registerNewGame(game)
     }
 
     private fun createSoloDeck(
@@ -943,8 +954,7 @@ object GameManager {
             infoMessage = null
         )
 
-        games[game.gameId] = game
-        return game
+        return registerNewGame(game)
     }
 
     fun createStartingDeck(
