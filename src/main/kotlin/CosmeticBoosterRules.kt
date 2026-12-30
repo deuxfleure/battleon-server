@@ -55,10 +55,17 @@ object CosmeticBoosterRules {
         random: Random = Random.Default
     ): List<CosmeticBoosterRoll> {
         val pool = ProfileCosmeticCatalog.boosterPool
+        // Une catégorie sans aucun cosmétique éligible n'est pas encore
+        // ouverte aux boosters. Ne pas confondre avec une catégorie complétée
+        // par le joueur : celle-ci reste dans le tirage.
+        val activeCategories = pool.map { it.type }.toSet()
+        val activeWeights = categoryWeights.filterKeys { it in activeCategories }
+        val totalWeight = activeWeights.values.sum()
+        check(totalWeight > 0) { "EMPTY_COSMETIC_BOOSTER_POOL" }
         val effectiveOwned = ownedCosmeticIds.toMutableSet()
 
         return List(REWARDS_PER_BOOSTER) {
-            val category = rollCategory(random.nextInt(100))
+            val category = rollCategory(random.nextInt(totalWeight), activeWeights)
             val rarity = if (random.nextInt(100) < RARE_CHANCE_PERCENT) {
                 ProfileCosmeticRarity.RARE
             } else {
@@ -78,14 +85,21 @@ object CosmeticBoosterRules {
     }
 
     /**
-     * Une catégorie conserve son poids initial, qu'elle soit complétée ou non.
+     * Le tirage ne porte que sur les catégories existantes dans le catalogue
+     * des boosters. Leurs poids relatifs ne changent pas selon les possessions.
+     * Lorsque les six catégories sont ouvertes, leur total vaut exactement 100.
      * Aucun pity, aucune substitution par une autre catégorie.
      */
-    internal fun rollCategory(roll: Int): ProfileCosmeticType {
-        require(roll in 0..99)
-        check(categoryWeights.values.sum() == 100)
+    internal fun rollCategory(roll: Int): ProfileCosmeticType =
+        rollCategory(roll, categoryWeights)
+
+    private fun rollCategory(
+        roll: Int,
+        weights: Map<ProfileCosmeticType, Int>
+    ): ProfileCosmeticType {
+        require(roll in 0 until weights.values.sum())
         var remaining = roll
-        for ((category, weight) in categoryWeights) {
+        for ((category, weight) in weights) {
             if (remaining < weight) return category
             remaining -= weight
         }
