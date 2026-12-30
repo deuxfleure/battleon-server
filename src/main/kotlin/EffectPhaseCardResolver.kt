@@ -499,7 +499,7 @@ object EffectPhaseCardResolver {
                         resolver = owner,
                         target = owner,
                         amount = amount,
-                        canDiscardViewedCards = false
+                        canDiscardViewedCards = true
                     )
                 }
             }

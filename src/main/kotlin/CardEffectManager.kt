@@ -842,7 +842,10 @@ object CardEffectManager {
             )
         }
 
-        return maxOf(1, totalPower)
+        // Seul l’Œuf d’araignée peut avoir une Force effective de 0.
+        // Les bonus (dont la Reine Araignée) restent appliqués normalement.
+        val minimumPower = if (card.id == CardId.OEUFDARAIGNEE) 0 else 1
+        return maxOf(minimumPower, totalPower)
     }
 
     fun hasBaseFly(card: Card): Boolean {
