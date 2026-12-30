@@ -34,7 +34,7 @@ object CosmeticBoosterRules {
     const val COMMON_DUST_COMPENSATION = 250
     const val RARE_DUST_COMPENSATION = 500
 
-    // Ordre fixe ; aucun nouveau tirage de catégorie en cas d'épuisement.
+    // Poids du premier tirage et du second tirage éventuel, hors première catégorie.
     private val categoryWeights = linkedMapOf(
         ProfileCosmeticType.AVATAR to 25,
         ProfileCosmeticType.CARD_BACK to 25,
@@ -49,6 +49,8 @@ object CosmeticBoosterRules {
      * les ID possédés lus sous le verrou du profil.
      * Trois tirages successifs : chaque gain enrichit immédiatement la liste
      * de possessions locale pour protéger aussi contre les doublons dans un booster.
+     * Au plus un nouveau tirage de catégorie par récompense, uniquement si le
+     * premier aurait donné de la poussière. La rareté initiale ne change jamais.
      */
     fun draw(
         ownedCosmeticIds: Set<String>,
@@ -72,13 +74,40 @@ object CosmeticBoosterRules {
                 ProfileCosmeticRarity.COMMON
             }
 
-            val reward = drawOne(
+            val firstReward = drawOne(
                 category = category,
                 rolledRarity = rarity,
                 ownedCosmeticIds = effectiveOwned,
                 catalog = pool,
                 random = random
             )
+
+            // Une seule seconde chance, dans une catégorie différente.
+            // On ne filtre PAS selon les possessions : si cette catégorie est
+            // également épuisée pour la rareté tirée, la compensation s'applique.
+            val reward = if (firstReward.kind == CosmeticBoosterRewardKind.DUST) {
+                val retryWeights = activeWeights.filterKeys { it != category }
+                val retryTotalWeight = retryWeights.values.sum()
+                if (retryTotalWeight > 0) {
+                    val retryCategory = rollCategory(
+                        random.nextInt(retryTotalWeight),
+                        retryWeights
+                    )
+                    drawOne(
+                        category = retryCategory,
+                        rolledRarity = rarity,
+                        ownedCosmeticIds = effectiveOwned,
+                        catalog = pool,
+                        random = random
+                    )
+                } else {
+                    firstReward
+                }
+            } else {
+                firstReward
+            }
+
+            // Inclure immédiatement le gain final pour les tirages suivants.
             reward.cosmetic?.let { effectiveOwned.add(it.id) }
             reward
         }
@@ -88,7 +117,8 @@ object CosmeticBoosterRules {
      * Le tirage ne porte que sur les catégories existantes dans le catalogue
      * des boosters. Leurs poids relatifs ne changent pas selon les possessions.
      * Lorsque les six catégories sont ouvertes, leur total vaut exactement 100.
-     * Aucun pity, aucune substitution par une autre catégorie.
+     * Aucun pity. Pour l'unique seconde chance, les poids relatifs des autres
+     * catégories sont conservés.
      */
     internal fun rollCategory(roll: Int): ProfileCosmeticType =
         rollCategory(roll, categoryWeights)
@@ -107,9 +137,10 @@ object CosmeticBoosterRules {
     }
 
     /**
-     * RARE -> RARE non possédé, sinon COMMON non possédé, sinon 500 poussières.
-     * COMMON -> COMMON non possédé, sinon 250 poussières, même s'il reste des rares.
-     * Le tarif de compensation dépend de la rareté initialement tirée.
+     * Évaluation d'une seule catégorie, sans effectuer de second tirage ici.
+     * RARE -> RARE non possédé, sinon COMMON non possédé, sinon compensation potentielle.
+     * COMMON -> COMMON non possédé, sinon compensation potentielle, même s'il reste des rares.
+     * Le tarif final dépend de la rareté initialement tirée : 250 ou 500 poussières.
      */
     internal fun drawOne(
         category: ProfileCosmeticType,
