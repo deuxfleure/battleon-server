@@ -584,7 +584,7 @@ object UserService {
 
         return transaction {
             // Vérifier toutes les demandes avant d'écrire le moindre champ.
-            UserProfile.selectAll()
+            val profile = UserProfile.selectAll()
                 .where { UserProfile.userAuthId eq userId }
                 .forUpdate()
                 .singleOrNull()
@@ -610,6 +610,15 @@ object UserService {
                 if (equippedEmotes.any { !owns(it, ProfileCosmeticType.EMOTE) }) {
                     return@transaction ProfileUpdateResult.COSMETIC_NOT_OWNED
                 }
+            }
+
+            val requestedTitle = request.title
+            val currentTitle = profile[UserProfile.title] ?: "TITLE_NOVICE"
+            // Les titres gagnés dans les boosters doivent rester réservés à leurs propriétaires.
+            // On ne retire pas un titre historique déjà équipé, ni le Novice implicite.
+            if (requestedTitle != null && requestedTitle != currentTitle &&
+                !owns(requestedTitle, ProfileCosmeticType.TITLE)) {
+                return@transaction ProfileUpdateResult.COSMETIC_NOT_OWNED
             }
 
             if (request.avatar?.let { !owns(it, ProfileCosmeticType.AVATAR) } == true ||

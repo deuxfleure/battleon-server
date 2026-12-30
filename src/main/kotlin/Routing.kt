@@ -438,6 +438,46 @@ fun Application.configureRouting() {
             }
 
 
+            post("/shop/cosmetic-boosters/buy") {
+                val principal = call.principal<JWTPrincipal>()
+                val userId = principal!!.payload.getClaim("userId").asInt()
+                val request = call.receive<CosmeticBoosterBuyRequest>()
+
+                val validRequestId = try {
+                    UUID.fromString(request.requestId).toString() == request.requestId
+                } catch (_: IllegalArgumentException) {
+                    false
+                }
+                if (!validRequestId) {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        CosmeticBoosterOpenResult(false, "Identifiant d'achat invalide")
+                    )
+                    return@post
+                }
+
+                val payment = CosmeticBoosterPayment.entries.firstOrNull {
+                    it.name == request.payment
+                }
+                if (payment == null) {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        CosmeticBoosterOpenResult(false, "Mode de paiement invalide")
+                    )
+                    return@post
+                }
+
+                val result = CosmeticBoosterService.buyAndOpenOnce(
+                    userId = userId,
+                    payment = payment,
+                    requestId = request.requestId
+                )
+                call.respond(
+                    if (result.success) HttpStatusCode.OK else HttpStatusCode.BadRequest,
+                    result
+                )
+            }
+
             // TODO TEMP_BOOSTER_TEST : supprimer ces trois routes avant la sortie publique.
             post("/laboratory/test/reset") {
                 val principal = call.principal<JWTPrincipal>()
