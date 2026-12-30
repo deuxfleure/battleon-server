@@ -3,7 +3,11 @@ package com.battleon
 enum class ProfileCosmeticType {
     AVATAR,
     TITLE,
-    FACTION
+    FACTION,
+    BATTLE_THEME,
+    CARD_BACK,
+    EMOTE,
+    SKIN
 }
 
 data class ProfileCosmeticDefinition(
@@ -14,11 +18,54 @@ data class ProfileCosmeticDefinition(
 
 object ProfileCosmeticCatalog {
 
+    const val DEFAULT_AVATAR_ID = "AVATAR_HUMAN_01"
+    const val DEFAULT_BATTLE_THEME_ID = "BATTLE_THEME_DEFAULT"
+    const val DEFAULT_CARD_BACK_ID = "CARD_BACK_DEFAULT"
+    const val EMOTE_SLOT_COUNT = 6
+    const val EMPTY_EMOTE_WHEEL_JSON = "[null,null,null,null,null,null]"
+
+    fun emptyEmoteWheel(): List<String?> = List(EMOTE_SLOT_COUNT) { null }
+
     private val allCosmetics = listOf(
         ProfileCosmeticDefinition(
-            id = "AVATAR_TRAVELLER",
+            id = "AVATAR_HUMAN_01",
             type = ProfileCosmeticType.AVATAR,
-            displayName = "Voyageur"
+            displayName = "Humain 1"
+        ),
+        ProfileCosmeticDefinition(
+            id = "AVATAR_HUMAN_02",
+            type = ProfileCosmeticType.AVATAR,
+            displayName = "Humain 2"
+        ),
+        ProfileCosmeticDefinition(
+            id = "AVATAR_BEAST_01",
+            type = ProfileCosmeticType.AVATAR,
+            displayName = "Bête 1"
+        ),
+        ProfileCosmeticDefinition(
+            id = "AVATAR_BEAST_02",
+            type = ProfileCosmeticType.AVATAR,
+            displayName = "Bête 2"
+        ),
+        ProfileCosmeticDefinition(
+            id = "AVATAR_DEMON_01",
+            type = ProfileCosmeticType.AVATAR,
+            displayName = "Démon 1"
+        ),
+        ProfileCosmeticDefinition(
+            id = "AVATAR_DEMON_02",
+            type = ProfileCosmeticType.AVATAR,
+            displayName = "Démon 2"
+        ),
+        ProfileCosmeticDefinition(
+            id = DEFAULT_BATTLE_THEME_ID,
+            type = ProfileCosmeticType.BATTLE_THEME,
+            displayName = "Par défaut"
+        ),
+        ProfileCosmeticDefinition(
+            id = DEFAULT_CARD_BACK_ID,
+            type = ProfileCosmeticType.CARD_BACK,
+            displayName = "Par défaut"
         ),
         ProfileCosmeticDefinition(
             id = "AVATAR_MALVARIS",
@@ -63,7 +110,14 @@ object ProfileCosmeticCatalog {
     )
 
     private val defaultUnlockedIds = setOf(
-        "AVATAR_TRAVELLER",
+        "AVATAR_HUMAN_01",
+        "AVATAR_HUMAN_02",
+        "AVATAR_BEAST_01",
+        "AVATAR_BEAST_02",
+        "AVATAR_DEMON_01",
+        "AVATAR_DEMON_02",
+        DEFAULT_BATTLE_THEME_ID,
+        DEFAULT_CARD_BACK_ID,
         "TITLE_NOVICE",
         "TITLE_ALPHA_TESTER",
         "FACTION_HUMAN",

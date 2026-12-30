@@ -6,12 +6,28 @@ import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.mindrot.jbcrypt.BCrypt
 import org.jetbrains.exposed.sql.update
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 
 data class RankedPlayerSnapshot(
     val elo: Int,
     val rank: Int
 )
+enum class ProfileUpdateResult {
+    UPDATED,
+    NOT_FOUND,
+    COSMETIC_NOT_OWNED,
+    INVALID_EMOTE_WHEEL
+}
+
 object UserService {
+
+    private fun decodeEmoteWheel(raw: String): List<String?> {
+        val decoded = runCatching { Json.decodeFromString<List<String?>>(raw) }.getOrNull()
+        return decoded?.takeIf { it.size == ProfileCosmeticCatalog.EMOTE_SLOT_COUNT }
+            ?: ProfileCosmeticCatalog.emptyEmoteWheel()
+    }
 
     fun createUser(user: User) {
         val hashedPassword = BCrypt.hashpw(user.password, BCrypt.gensalt())
@@ -26,7 +42,10 @@ object UserService {
                 it[userAuthId] = authId
                 it[displayName] = user.displayName
                 it[language] = user.language
-                it[avatar] = null
+                it[avatar] = ProfileCosmeticCatalog.DEFAULT_AVATAR_ID
+                it[battleThemeId] = ProfileCosmeticCatalog.DEFAULT_BATTLE_THEME_ID
+                it[cardBackId] = ProfileCosmeticCatalog.DEFAULT_CARD_BACK_ID
+                it[emoteWheel] = ProfileCosmeticCatalog.EMPTY_EMOTE_WHEEL_JSON
                 it[title] = null
                 it[soundEnabled] = true
                 it[musicEnabled] = true
@@ -176,6 +195,9 @@ object UserService {
                     craftTokens = profileRow[UserProfile.craftTokens],
                     freeBoosters = profileRow[UserProfile.freeBoosters],
                     progressionLevels = progressionLevels,
+                    battleThemeId = profileRow[UserProfile.battleThemeId],
+                    cardBackId = profileRow[UserProfile.cardBackId],
+                    emoteIds = decodeEmoteWheel(profileRow[UserProfile.emoteWheel]),
                 )
             } else {
                 null
@@ -347,6 +369,14 @@ object UserService {
                         error = "INVALID_REWARD_CONFIGURATION"
                     )
 
+                    if (ProfileCosmeticCatalog.findById(cosmeticId)?.type != ProfileCosmeticType.AVATAR) {
+                        return@transaction RedeemPromoCodeResponse(
+                            success = false,
+                            message = "Avatar inconnu ou retiré",
+                            error = "INVALID_REWARD_CONFIGURATION"
+                        )
+                    }
+
                     UserProfileCosmetics.insert {
                         it[UserProfileCosmetics.userAuthId] = userId
                         it[UserProfileCosmetics.cosmeticId] = cosmeticId
@@ -459,7 +489,9 @@ object UserService {
                     val cosmeticId = row[UserProfileCosmetics.cosmeticId]
                     val definition = ProfileCosmeticCatalog.findById(cosmeticId)
 
-                    definition?.let {
+                    definition?.takeIf {
+                        it.type.name == row[UserProfileCosmetics.cosmeticType]
+                    }?.let {
                         ProfileCosmeticResponse(
                             id = it.id,
                             type = it.type.name,
@@ -535,7 +567,7 @@ object UserService {
     fun updateProfile(
         userId: Int,
         request: UpdateProfileRequest
-    ): Boolean {
+    ): ProfileUpdateResult {
         val allowedFactions = listOf(
             "FACTION_HUMAN",
             "FACTION_BEAST",
@@ -551,9 +583,56 @@ object UserService {
             ?.uppercase()
 
         return transaction {
+            // Vérifier toutes les demandes avant d'écrire le moindre champ.
+            UserProfile.selectAll()
+                .where { UserProfile.userAuthId eq userId }
+                .forUpdate()
+                .singleOrNull()
+                ?: return@transaction ProfileUpdateResult.NOT_FOUND
+
+            val owned = UserProfileCosmetics.selectAll()
+                .where { UserProfileCosmetics.userAuthId eq userId }
+                .associate {
+                    it[UserProfileCosmetics.cosmeticId] to it[UserProfileCosmetics.cosmeticType]
+                }
+
+            fun owns(id: String, type: ProfileCosmeticType): Boolean =
+                ProfileCosmeticCatalog.findById(id)?.type == type &&
+                        owned[id] == type.name
+
+            val requestedWheel = request.emoteIds
+            if (requestedWheel != null) {
+                val equippedEmotes = requestedWheel.filterNotNull()
+                if (requestedWheel.size != ProfileCosmeticCatalog.EMOTE_SLOT_COUNT ||
+                    equippedEmotes.size != equippedEmotes.distinct().size) {
+                    return@transaction ProfileUpdateResult.INVALID_EMOTE_WHEEL
+                }
+                if (equippedEmotes.any { !owns(it, ProfileCosmeticType.EMOTE) }) {
+                    return@transaction ProfileUpdateResult.COSMETIC_NOT_OWNED
+                }
+            }
+
+            if (request.avatar?.let { !owns(it, ProfileCosmeticType.AVATAR) } == true ||
+                request.battleThemeId?.let { !owns(it, ProfileCosmeticType.BATTLE_THEME) } == true ||
+                request.cardBackId?.let { !owns(it, ProfileCosmeticType.CARD_BACK) } == true) {
+                return@transaction ProfileUpdateResult.COSMETIC_NOT_OWNED
+            }
+
             UserProfile.update({ UserProfile.userAuthId eq userId }) {
                 if (request.avatar != null) {
                     it[avatar] = request.avatar
+                }
+
+                if (request.battleThemeId != null) {
+                    it[battleThemeId] = request.battleThemeId
+                }
+
+                if (request.cardBackId != null) {
+                    it[cardBackId] = request.cardBackId
+                }
+
+                if (requestedWheel != null) {
+                    it[emoteWheel] = Json.encodeToString(requestedWheel)
                 }
 
                 if (request.title != null) {
@@ -583,7 +662,8 @@ object UserService {
                 if (request.shopPopupEnabled != null) {
                     it[shopPopupEnabled] = request.shopPopupEnabled
                 }
-            } > 0
+            }
+            ProfileUpdateResult.UPDATED
         }
     }
 

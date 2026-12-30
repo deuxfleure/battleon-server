@@ -217,17 +217,20 @@ fun Application.configureRouting() {
 
                 val request = call.receive<UpdateProfileRequest>()
 
-                val success = UserService.updateProfile(
-                    userId = userId,
-                    request = request
-                )
-
-                if (!success) {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "User not found")
-                    )
-                    return@post
+                when (UserService.updateProfile(userId, request)) {
+                    ProfileUpdateResult.UPDATED -> Unit
+                    ProfileUpdateResult.NOT_FOUND -> {
+                        call.respond(HttpStatusCode.NotFound, mapOf("error" to "User not found"))
+                        return@post
+                    }
+                    ProfileUpdateResult.COSMETIC_NOT_OWNED -> {
+                        call.respond(HttpStatusCode.Forbidden, mapOf("error" to "COSMETIC_NOT_OWNED"))
+                        return@post
+                    }
+                    ProfileUpdateResult.INVALID_EMOTE_WHEEL -> {
+                        call.respond(HttpStatusCode.BadRequest, mapOf("error" to "INVALID_EMOTE_WHEEL"))
+                        return@post
+                    }
                 }
 
                 val updatedMe = UserService.getMe(userId)
@@ -435,49 +438,54 @@ fun Application.configureRouting() {
             }
 
 
-            // TODO TEMP_BOOSTER_TEST : Supprimer cette route avant la sortie publique.
-            post("/shop/test/reset-boosters") {
-
+            // TODO TEMP_BOOSTER_TEST : supprimer ces trois routes avant la sortie publique.
+            post("/laboratory/test/reset") {
                 val principal = call.principal<JWTPrincipal>()
                 val userId = principal!!.payload.getClaim("userId").asInt()
 
                 if (!BoosterTestService.isAllowed(userId)) {
-                    call.respond(
-                        HttpStatusCode.Forbidden,
-                        mapOf("error" to "Compte non autorisé")
-                    )
+                    call.respond(HttpStatusCode.Forbidden, mapOf("error" to "Compte non autorisé"))
                     return@post
                 }
 
-                val request = call.receive<BoosterTestResetRequest>()
-
-                if (request.gems !in 0..1000000) {
-                    call.respond(
-                        HttpStatusCode.BadRequest,
-                        mapOf("error" to "Montant de gemmes invalide")
-                    )
-                    return@post
-                }
-
-                val success = BoosterTestService.reset(
-                    userId = userId,
-                    gems = request.gems
-                )
-
-                if (success) {
-                    call.respond(
-                        HttpStatusCode.OK,
-                        mapOf("message" to "Réinitialisation réussie")
-                    )
+                if (BoosterTestService.reset(userId)) {
+                    call.respond(HttpStatusCode.OK, mapOf("message" to "Réinitialisation réussie"))
                 } else {
-                    call.respond(
-                        HttpStatusCode.NotFound,
-                        mapOf("error" to "Profil introuvable")
-                    )
+                    call.respond(HttpStatusCode.NotFound, mapOf("error" to "Profil introuvable"))
                 }
             }
 
+            post("/laboratory/test/grant-gems") {
+                val principal = call.principal<JWTPrincipal>()
+                val userId = principal!!.payload.getClaim("userId").asInt()
 
+                if (!BoosterTestService.isAllowed(userId)) {
+                    call.respond(HttpStatusCode.Forbidden, mapOf("error" to "Compte non autorisé"))
+                    return@post
+                }
+
+                if (BoosterTestService.grantGems(userId)) {
+                    call.respond(HttpStatusCode.OK, mapOf("message" to "10 000 gemmes ajoutées"))
+                } else {
+                    call.respond(HttpStatusCode.Conflict, mapOf("error" to "Profil introuvable ou solde maximal atteint"))
+                }
+            }
+
+            post("/laboratory/test/grant-dust") {
+                val principal = call.principal<JWTPrincipal>()
+                val userId = principal!!.payload.getClaim("userId").asInt()
+
+                if (!BoosterTestService.isAllowed(userId)) {
+                    call.respond(HttpStatusCode.Forbidden, mapOf("error" to "Compte non autorisé"))
+                    return@post
+                }
+
+                if (BoosterTestService.grantDust(userId)) {
+                    call.respond(HttpStatusCode.OK, mapOf("message" to "1 000 poussières ajoutées"))
+                } else {
+                    call.respond(HttpStatusCode.Conflict, mapOf("error" to "Profil introuvable ou solde maximal atteint"))
+                }
+            }
 
             post("/shop/redeem-code") {
                 val principal = call.principal<JWTPrincipal>()

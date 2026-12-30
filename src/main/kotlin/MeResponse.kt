@@ -34,6 +34,9 @@ data class MeResponse(
     val craftTokens: Int,
     val freeBoosters: Int,
     val progressionLevels: List<ProgressionLevelResponse>,
+    val battleThemeId: String = ProfileCosmeticCatalog.DEFAULT_BATTLE_THEME_ID,
+    val cardBackId: String = ProfileCosmeticCatalog.DEFAULT_CARD_BACK_ID,
+    val emoteIds: List<String?> = ProfileCosmeticCatalog.emptyEmoteWheel(),
 )
 
 @Serializable
@@ -53,5 +56,9 @@ data class UpdateProfileRequest(
     val tutorialEnabled: Boolean? = null,
     val shopPopupEnabled: Boolean? = null,
     val soundEnabled: Boolean? = null,
-    val musicEnabled: Boolean? = null
+    val musicEnabled: Boolean? = null,
+    // null = conserver le choix actuel ; une roue de six null = la vider.
+    val battleThemeId: String? = null,
+    val cardBackId: String? = null,
+    val emoteIds: List<String?>? = null
 )

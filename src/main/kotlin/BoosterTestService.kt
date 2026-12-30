@@ -1,7 +1,6 @@
 
 package com.battleon
 
-import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.transactions.transaction
@@ -9,11 +8,6 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 // TODO TEMP_BOOSTER_TEST : Supprimer ce fichier avant la sortie publique.
-
-@Serializable
-data class BoosterTestResetRequest(
-    val gems: Int = 30000
-)
 
 object BoosterTestService {
 
@@ -23,11 +17,10 @@ object BoosterTestService {
         return userId in allowedUserIds
     }
 
-    fun reset(userId: Int, gems: Int): Boolean {
+    fun reset(userId: Int): Boolean {
 
         // Sécurité : seuls Maxime et aaa sont autorisés.
         require(isAllowed(userId))
-        require(gems in 0..1000000)
 
         return transaction {
 
@@ -101,11 +94,38 @@ object BoosterTestService {
             UserProfile.update({
                 UserProfile.userAuthId eq userId
             }) {
-                it[UserProfile.gems] = gems
+                it[UserProfile.gems] = 0
                 it[UserProfile.dust] = 0
             }
 
             true
+        }
+    }
+
+    fun grantGems(userId: Int): Boolean = grantResources(userId, gems = 10_000, dust = 0)
+
+    fun grantDust(userId: Int): Boolean = grantResources(userId, gems = 0, dust = 1_000)
+
+    private fun grantResources(userId: Int, gems: Int, dust: Int): Boolean {
+        require(isAllowed(userId))
+        // Montants fixes côté serveur ; aucun montant ne vient du client.
+        return transaction {
+            val profile = UserProfile.selectAll()
+                .where { UserProfile.userAuthId eq userId }
+                .forUpdate()
+                .singleOrNull()
+                ?: return@transaction false
+
+            val currentGems = profile[UserProfile.gems]
+            val currentDust = profile[UserProfile.dust]
+            if (currentGems > Int.MAX_VALUE - gems || currentDust > Int.MAX_VALUE - dust) {
+                return@transaction false
+            }
+
+            UserProfile.update({ UserProfile.userAuthId eq userId }) {
+                if (gems > 0) it[UserProfile.gems] = currentGems + gems
+                if (dust > 0) it[UserProfile.dust] = currentDust + dust
+            } > 0
         }
     }
 }
