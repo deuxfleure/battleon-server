@@ -30,6 +30,7 @@ object GameStateMapper {
         val isPlayer = owner == ChoiceOwner.PLAYER
 
         val state = GameManager.withAmbushAvailability(game)
+        val actionMenu = TacticalActionManager.getMenuAvailability(state, owner)
 
         return GameStateResponse(
 
@@ -131,6 +132,9 @@ object GameStateMapper {
             currentAmbushActor = state.currentAmbushActor,
 
             ambushActionMenuOpen = state.ambushActionMenuOpen,
+
+            availableTokenActionIds = actionMenu.tokenIds,
+            availableDiscardActionCardIds = actionMenu.discardCardIds.map { it.name },
 
             playerHasAmbushAction = state.playerHasAmbushAction,
             opponentHasAmbushAction = state.opponentHasAmbushAction,

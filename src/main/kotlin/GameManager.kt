@@ -1337,25 +1337,9 @@ object GameManager {
     ): GameState? = withGameLock(gameId) {
 
         val game = games[gameId] ?: return@withGameLock null
-        if (game.isFinished) return@withGameLock game
-
-        // Le menu Action doit avoir été ouvert par le joueur.
-        if (!game.ambushActionMenuOpen) {
-            return@withGameLock game
-        }
-
-        // L'activation doit arriver avant la fin du délai.
-        // En Solo / Training, une deadline null est autorisée.
-        val actionDeadline = game.phaseDeadlineAtMillis
-
-        if (
-            actionDeadline != null &&
-            System.currentTimeMillis() >= actionDeadline
-        ) {
-            return@withGameLock game
-        }
-
-        if (game.pendingChoice != null) {
+        // La route depuis Sang et celle depuis Défausse sont identiques.
+        // Les deux exigent une déclaration par le joueur prioritaire.
+        if (!TacticalActionManager.canUseDeclaredAction(game, owner)) {
             return@withGameLock game
         }
 
@@ -1904,33 +1888,7 @@ object GameManager {
     ): GameState? = withGameLock(gameId) {
 
         val game = games[gameId] ?: return@withGameLock null
-        if (game.isFinished) return@withGameLock game
-
-
-        // Une action tactique doit être déclarée avant son activation.
-        // Le joueur doit avoir ouvert le menu Action pendant
-        // sa fenêtre de décision de 2/1 seconde.
-        if (!game.ambushActionMenuOpen) {
-            return@withGameLock game
-        }
-
-
-        // Une activation reçue après la fin du délai
-        // de résolution doit être refusée.
-        val actionDeadline = game.phaseDeadlineAtMillis
-
-        if (
-            actionDeadline != null &&
-            System.currentTimeMillis() >= actionDeadline
-        ) {
-            return@withGameLock game
-        }
-
-
-
-        // Compatibilité temporaire avec l'ancien système
-        // de priorité des fenêtres tactiques.
-        if (game.currentAmbushActor != owner) {
+        if (!TacticalActionManager.canUseDeclaredAction(game, owner)) {
             return@withGameLock game
         }
 

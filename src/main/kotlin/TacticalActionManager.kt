@@ -207,6 +207,55 @@ object TacticalActionManager {
     }
 
     /**
+     * Une action déclarée appartient exclusivement au joueur qui a obtenu
+     * la priorité et ouvert son menu durant la fenêtre de déclaration.
+     * En Solo / Training, le délai de résolution peut être null.
+     */
+    fun canUseDeclaredAction(
+        game: GameState,
+        owner: ChoiceOwner,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (game.isFinished || !PhaseManager.isTacticalWindow(game.phase)) return false
+        if (!game.ambushActionMenuOpen || game.currentAmbushActor != owner) return false
+        if (game.pendingChoice != null) return false
+        val deadline = game.phaseDeadlineAtMillis
+        return deadline == null || nowMillis < deadline
+    }
+
+    data class MenuAvailability(
+        val tokenIds: List<String> = emptyList(),
+        val discardCardIds: List<CardId> = emptyList()
+    )
+
+    /**
+     * Projection pour le menu Action du joueur prioritaire.
+     * Sang est un raccourci vers l'action de défausse de la Tique,
+     * pas une seconde mécanique d'activation.
+     */
+    fun getMenuAvailability(
+        game: GameState,
+        owner: ChoiceOwner,
+        nowMillis: Long = System.currentTimeMillis()
+    ): MenuAvailability {
+        if (!canUseDeclaredAction(game, owner, nowMillis)) return MenuAvailability()
+
+        val discardCardIds = getAvailableDiscardCardIds(game, owner).toList()
+        val tokenIds = mutableListOf<String>()
+        if (CardId.TIQUE in discardCardIds) {
+            tokenIds.add(TokenManager.TokenIds.BLOOD)
+        }
+        if (canActivateEmblem(game, owner)) {
+            tokenIds.add(TokenManager.TokenIds.EMBLEM)
+        }
+
+        return MenuAvailability(
+            tokenIds = tokenIds,
+            discardCardIds = discardCardIds
+        )
+    }
+
+    /**
      * Détecte les actions disponibles via les jetons.
      */
     fun hasAvailableTokenAction(

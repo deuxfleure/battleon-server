@@ -280,5 +280,9 @@ data class GameStateResponse(
     val infoMessage: String? = null,
 
     // Transport optionnel des événements résolus (curseur du client).
-    val gameplayEventBatch: GameplayEventBatchResponse? = null
+    val gameplayEventBatch: GameplayEventBatchResponse? = null,
+
+    // Disponibilités du seul joueur destinataire, dans son menu déclaré.
+    val availableTokenActionIds: List<String> = emptyList(),
+    val availableDiscardActionCardIds: List<String> = emptyList()
 )
