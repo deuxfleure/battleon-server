@@ -187,6 +187,30 @@ object GameplayEventTransport {
                     })
                 }
             }
+            is GameplayEventPayload.TokensChanged -> {
+                type = "TOKENS_CHANGED"
+                payload = buildJsonObject {
+                    put("owner", resolved.owner.name)
+                    put("tokenId", resolved.tokenId)
+                    put("before", buildJsonArray {
+                        resolved.tokensBefore.forEach { token ->
+                            add(buildJsonObject {
+                                put("tokenId", token.tokenId)
+                                put("amount", token.amount)
+                            })
+                        }
+                    })
+                    put("after", buildJsonArray {
+                        resolved.tokensAfter.forEach { token ->
+                            add(buildJsonObject {
+                                put("tokenId", token.tokenId)
+                                put("amount", token.amount)
+                            })
+                        }
+                    })
+                    putResourceOrigin(resolved.origin)
+                }
+            }
             is GameplayEventPayload.CardsRevealed -> {
                 type = "CARDS_REVEALED"
                 payload = buildJsonObject {

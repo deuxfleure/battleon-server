@@ -340,7 +340,8 @@ object EffectPhaseCardResolver {
             CardId.PORTEPAROLE -> {
                 CardEffectManager.addEmblemToken(
                     game = game,
-                    target = owner
+                    target = owner,
+                    origin = origin
                 )
             }
 
@@ -351,7 +352,8 @@ object EffectPhaseCardResolver {
                         ChoiceOwner.OPPONENT
                     } else {
                         ChoiceOwner.PLAYER
-                    }
+                    },
+                    origin = origin
                 )
             }
 
@@ -432,14 +434,16 @@ object EffectPhaseCardResolver {
                     TokenManager.TokenIds.DISEASE -> {
                         CardEffectManager.addDiseaseToken(
                             game = game,
-                            target = owner
+                            target = owner,
+                            origin = origin
                         )
                     }
 
                     TokenManager.TokenIds.BURN -> {
                         CardEffectManager.addBurnToken(
                             game = game,
-                            target = owner
+                            target = owner,
+                            origin = origin
                         )
                     }
 
@@ -447,7 +451,8 @@ object EffectPhaseCardResolver {
                         CardEffectManager.addPoisonToken(
                             game = game,
                             source = owner,
-                            target = owner
+                            target = owner,
+                            origin = origin
                         )
                     }
 

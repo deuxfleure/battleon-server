@@ -2457,12 +2457,14 @@ object GameManager {
 
                 var updatedGame = CardEffectManager.addBurnToken(
                     game = game,
-                    target = target
+                    target = target,
+                    origin = origin
                 )
 
                 updatedGame = CardEffectManager.addDiseaseToken(
                     game = updatedGame,
-                    target = target
+                    target = target,
+                    origin = origin
                 )
 
                 updatedGame

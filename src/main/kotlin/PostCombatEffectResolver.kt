@@ -163,7 +163,8 @@ object PostCombatEffectResolver {
                                 ChoiceOwner.OPPONENT
                             } else {
                                 ChoiceOwner.PLAYER
-                            }
+                            },
+                            origin = ResourceEventOrigin(ResourceEventSourceKind.CARD, owner, card.id)
                         )
 
                         setEffectProgress(
@@ -508,7 +509,8 @@ object PostCombatEffectResolver {
                     game = updatedGame,
                     target = ChoiceOwner.OPPONENT,
                     source = ChoiceOwner.PLAYER,
-                    amount = playerPower - opponentPower
+                    amount = playerPower - opponentPower,
+                    origin = cardOrigin
                 )
                 if (updatedGame.isFinished) return updatedGame
             }
@@ -523,6 +525,7 @@ object PostCombatEffectResolver {
                 updatedGame = CardEffectManager.addBurnToken(
                     game = updatedGame,
                     target = ChoiceOwner.OPPONENT,
+                    origin = cardOrigin
                 )
             }
             // DISCIPLE DE LA FLAMME
@@ -532,7 +535,8 @@ object PostCombatEffectResolver {
                 if (playerWonCombat) {
                     updatedGame = CardEffectManager.addBurnToken(
                         game = updatedGame,
-                        target = ChoiceOwner.OPPONENT
+                        target = ChoiceOwner.OPPONENT,
+                        origin = cardOrigin
                     )
                 }
 
@@ -546,21 +550,24 @@ object PostCombatEffectResolver {
             if (playerLostCombat && playerCard.id == CardId.TIQUE) {
                 updatedGame = CardEffectManager.addBloodToken(
                     game = updatedGame,
-                    target = ChoiceOwner.PLAYER
+                    target = ChoiceOwner.PLAYER,
+                    origin = cardOrigin
                 )
             }
             // MOUCHERON — Maladie et Poison 2 en cas de défaite.
             if (playerLostCombat && playerCard.id == CardId.MOUCHERON) {
                 updatedGame = CardEffectManager.addDiseaseToken(
                     game = updatedGame,
-                    target = ChoiceOwner.OPPONENT
+                    target = ChoiceOwner.OPPONENT,
+                    origin = cardOrigin
                 )
 
                 updatedGame = CardEffectManager.addPoisonToken(
                     game = updatedGame,
                     target = ChoiceOwner.OPPONENT,
                     source = ChoiceOwner.PLAYER,
-                    amount = 2
+                    amount = 2,
+                    origin = cardOrigin
                 )
                 if (updatedGame.isFinished) return updatedGame
             }
@@ -571,7 +578,8 @@ object PostCombatEffectResolver {
                     game = updatedGame,
                     target = ChoiceOwner.OPPONENT,
                     source = ChoiceOwner.PLAYER,
-                    amount = 1
+                    amount = 1,
+                    origin = cardOrigin
                 )
                 if (updatedGame.isFinished) return updatedGame
             }
@@ -795,6 +803,7 @@ object PostCombatEffectResolver {
                         target = ChoiceOwner.OPPONENT,
                         source = ChoiceOwner.PLAYER,
                         amount = venomous,
+                        origin = cardOrigin
                     )
                     if (updatedGame.isFinished) return updatedGame
                 }
@@ -859,7 +868,8 @@ object PostCombatEffectResolver {
                 game = updatedGame,
                 target = ChoiceOwner.OPPONENT,
                 source = ChoiceOwner.PLAYER,
-                amount = 1
+                amount = 1,
+                origin = cardOrigin
             )
             if (updatedGame.isFinished) return updatedGame
 
@@ -965,7 +975,8 @@ object PostCombatEffectResolver {
                     game = updatedGame,
                     target = ChoiceOwner.PLAYER,
                     source = ChoiceOwner.OPPONENT,
-                    amount = opponentPower - playerPower
+                    amount = opponentPower - playerPower,
+                    origin = cardOrigin
                 )
                 if (updatedGame.isFinished) return updatedGame
             }
@@ -979,7 +990,8 @@ object PostCombatEffectResolver {
             if (opponentWonCombat && opponentCard.id == CardId.ECUMEDESMERS) {
                 updatedGame = CardEffectManager.addBurnToken(
                     game = updatedGame,
-                    target = ChoiceOwner.PLAYER
+                    target = ChoiceOwner.PLAYER,
+                    origin = cardOrigin
                 )
             }
 
@@ -990,7 +1002,8 @@ object PostCombatEffectResolver {
                 if (opponentWonCombat) {
                     updatedGame = CardEffectManager.addBurnToken(
                         game = updatedGame,
-                        target = ChoiceOwner.PLAYER
+                        target = ChoiceOwner.PLAYER,
+                        origin = cardOrigin
                     )
                 }
 
@@ -1004,7 +1017,8 @@ object PostCombatEffectResolver {
             if (opponentLostCombat && opponentCard.id == CardId.TIQUE) {
                 updatedGame = CardEffectManager.addBloodToken(
                     game = updatedGame,
-                    target = ChoiceOwner.OPPONENT
+                    target = ChoiceOwner.OPPONENT,
+                    origin = cardOrigin
                 )
             }
 
@@ -1034,14 +1048,16 @@ object PostCombatEffectResolver {
             if (opponentLostCombat && opponentCard.id == CardId.MOUCHERON) {
                 updatedGame = CardEffectManager.addDiseaseToken(
                     game = updatedGame,
-                    target = ChoiceOwner.PLAYER
+                    target = ChoiceOwner.PLAYER,
+                    origin = cardOrigin
                 )
 
                 updatedGame = CardEffectManager.addPoisonToken(
                     game = updatedGame,
                     target = ChoiceOwner.PLAYER,
                     source = ChoiceOwner.OPPONENT,
-                    amount = 2
+                    amount = 2,
+                    origin = cardOrigin
                 )
                 if (updatedGame.isFinished) return updatedGame
             }
@@ -1052,7 +1068,8 @@ object PostCombatEffectResolver {
                     game = updatedGame,
                     target = ChoiceOwner.PLAYER,
                     source = ChoiceOwner.OPPONENT,
-                    amount = 1
+                    amount = 1,
+                    origin = cardOrigin
                 )
                 if (updatedGame.isFinished) return updatedGame
             }
@@ -1254,7 +1271,8 @@ object PostCombatEffectResolver {
                         game = updatedGame,
                         target = ChoiceOwner.PLAYER,
                         source = ChoiceOwner.OPPONENT,
-                        amount = venomous
+                        amount = venomous,
+                        origin = cardOrigin
                     )
                     if (updatedGame.isFinished) return updatedGame
                 }
@@ -1319,7 +1337,8 @@ object PostCombatEffectResolver {
                 game = updatedGame,
                 target = ChoiceOwner.PLAYER,
                 source = ChoiceOwner.OPPONENT,
-                amount = 1
+                amount = 1,
+                origin = cardOrigin
             )
             if (updatedGame.isFinished) return updatedGame
 

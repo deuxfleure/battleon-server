@@ -406,27 +406,31 @@ object CardEffectManager {
 
     fun addBurnToken(
         game: GameState,
-        target: ChoiceOwner
+        target: ChoiceOwner,
+        origin: ResourceEventOrigin? = null
     ): GameState {
         return TokenManager.addToken(
             game = game,
             target = target,
             tokenId = TokenManager.TokenIds.BURN,
             amount = 1,
-            maxAmount = 1
+            maxAmount = 1,
+            origin = origin
         )
     }
 
     fun addDiseaseToken(
         game: GameState,
-        target: ChoiceOwner
+        target: ChoiceOwner,
+        origin: ResourceEventOrigin? = null
     ): GameState {
         return TokenManager.addToken(
             game = game,
             target = target,
             tokenId = TokenManager.TokenIds.DISEASE,
             amount = 1,
-            maxAmount = 1
+            maxAmount = 1,
+            origin = origin
         )
     }
 
@@ -511,7 +515,8 @@ object CardEffectManager {
         game: GameState,
         target: ChoiceOwner,
         amount: Int = 1,
-        source: ChoiceOwner
+        source: ChoiceOwner,
+        origin: ResourceEventOrigin? = null
     ): GameState {
 
         if (amount <= 0) return game
@@ -541,35 +546,40 @@ object CardEffectManager {
             game = game,
             target = target,
             tokenId = TokenManager.TokenIds.POISON,
-            amount = finalAmount
+            amount = finalAmount,
+            origin = origin
         )
     }
 
     fun addBloodToken(
         game: GameState,
         target: ChoiceOwner,
-        amount: Int = 1
+        amount: Int = 1,
+        origin: ResourceEventOrigin? = null
     ): GameState {
         return TokenManager.addToken(
             game = game,
             target = target,
             tokenId = TokenManager.TokenIds.BLOOD,
             amount = amount,
-            maxAmount = 5
+            maxAmount = 5,
+            origin = origin
         )
     }
 
     fun addEmblemToken(
         game: GameState,
         target: ChoiceOwner,
-        amount: Int = 1
+        amount: Int = 1,
+        origin: ResourceEventOrigin? = null
     ): GameState {
         return TokenManager.addToken(
             game = game,
             target = target,
             tokenId = TokenManager.TokenIds.EMBLEM,
             amount = amount,
-            maxAmount = 4
+            maxAmount = 4,
+            origin = origin
         )
     }
 
@@ -2971,7 +2981,8 @@ object CardEffectManager {
 
                         val burnedGame = addBurnToken(
                             game = game,
-                            target = target
+                            target = target,
+                            origin = cardOrigin(CardId.ARAIGNEESOLDAT)
                         )
 
                         if (ownerIsPlayer) {
@@ -3532,7 +3543,8 @@ object CardEffectManager {
                                             ChoiceOwner.PLAYER
                                         },
                                         source = pendingChoice.owner,
-                                        amount = 2
+                                        amount = 2,
+                                        origin = cardOrigin(CardId.CONTAGIEUX)
                                     )
                                 }
 
@@ -4040,14 +4052,16 @@ object CardEffectManager {
                     choice == "BURN" -> {
                         addBurnToken(
                             game = clearedGame,
-                            target = enemy
+                            target = enemy,
+                            origin = cardOrigin(CardId.ENIGME)
                         )
                     }
 
                     choice == "DISEASE" -> {
                         addDiseaseToken(
                             game = clearedGame,
-                            target = enemy
+                            target = enemy,
+                            origin = cardOrigin(CardId.ENIGME)
                         )
                     }
 

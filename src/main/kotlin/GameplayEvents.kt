@@ -164,6 +164,18 @@ sealed class GameplayEventPayload {
         val origin: ResourceEventOrigin? = null
     ) : GameplayEventPayload()
 
+    /** Variation réelle. Les listes ordonnées préservent la priorité visuelle,
+     * notamment lorsque le troisième Poison est consommé immédiatement. */
+    @Serializable
+    @SerialName("TOKENS_CHANGED")
+    data class TokensChanged(
+        val owner: ChoiceOwner,
+        val tokenId: String,
+        val tokensBefore: List<TokenStack>,
+        val tokensAfter: List<TokenStack>,
+        val origin: ResourceEventOrigin? = null
+    ) : GameplayEventPayload()
+
     /** Une révélation normale est simultanée pour les deux camps. */
     @Serializable
     @SerialName("CARDS_REVEALED")

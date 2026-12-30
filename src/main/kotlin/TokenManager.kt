@@ -65,7 +65,8 @@ object TokenManager {
         target: ChoiceOwner,
         tokenId: String,
         amount: Int = 1,
-        maxAmount: Int? = null
+        maxAmount: Int? = null,
+        origin: ResourceEventOrigin? = null
     ): GameState {
         if (game.isFinished || amount <= 0) {
             return game
@@ -139,6 +140,18 @@ object TokenManager {
             )
         }
 
+        // Enregistrer l'arrivée AVANT un éventuel déclenchement de Poison.
+        updatedGame = GameplayEventManager.record(
+            game = updatedGame,
+            payload = GameplayEventPayload.TokensChanged(
+                owner = target,
+                tokenId = tokenId,
+                tokensBefore = currentTokens,
+                tokensAfter = updatedTokens,
+                origin = origin
+            )
+        )
+
         return resolveImmediateTokenEffects(
             game = updatedGame,
             target = target,
@@ -201,6 +214,18 @@ object TokenManager {
                 owner = target,
                 tokenId = tokenId,
                 amount = removedAmount
+            )
+        }
+
+        if (removedAmount > 0) {
+            updatedGame = GameplayEventManager.record(
+                game = updatedGame,
+                payload = GameplayEventPayload.TokensChanged(
+                    owner = target,
+                    tokenId = tokenId,
+                    tokensBefore = currentTokens,
+                    tokensAfter = updatedTokens
+                )
             )
         }
 
