@@ -5626,10 +5626,18 @@ object GameManager {
 
     fun advanceUntilDecision(
         gameId: String,
-        isPlayer: Boolean = true
+        isPlayer: Boolean = true,
+        preStartOnly: Boolean = false
     ): GameState? = withGameLock(gameId) {
         var game = games[gameId] ?: return@withGameLock null
         if (game.isFinished) return@withGameLock game
+
+        // Le signal automatique envoyé à la fin du VS est idempotent :
+        // une requête retardée/rejouée ne doit jamais valider la phase suivante.
+        // Ce contrôle doit rester SOUS le verrou de la partie.
+        if (preStartOnly && (!isPvpMode(game) || game.phase != TurnPhase.PRE_START)) {
+            return@withGameLock game
+        }
 
         var safetyCounter = 0
 

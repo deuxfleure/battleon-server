@@ -814,7 +814,8 @@ fun Application.configureRouting() {
 
                 val updatedGame = GameManager.advanceUntilDecision(
                     gameId = gameId,
-                    isPlayer = isPlayer
+                    isPlayer = isPlayer,
+                    preStartOnly = call.request.queryParameters["preStartOnly"] == "true"
                 )
 
                 if (updatedGame == null) {

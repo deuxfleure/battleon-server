@@ -4,13 +4,19 @@ import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 
-/** Seuls les cosmétiques équipés et visibles en duel sont transmis. */
+/** Profil public figé à la création du duel : cosmétiques et présentation VS. */
 @Serializable
 data class DuelCosmeticSnapshot(
     val factionId: String = "FACTION_HUMAN",
     val avatarId: String = ProfileCosmeticCatalog.DEFAULT_AVATAR_ID,
     val battleThemeId: String = ProfileCosmeticCatalog.DEFAULT_BATTLE_THEME_ID,
-    val cardBackId: String = ProfileCosmeticCatalog.DEFAULT_CARD_BACK_ID
+    val cardBackId: String = ProfileCosmeticCatalog.DEFAULT_CARD_BACK_ID,
+    val titleId: String = "TITLE_NOVICE",
+    val languageCode: String = "FR",
+    val pveRank: Int? = null,
+    // Identifiant stable, jamais un libellé traduit. Le futur moteur de ligues
+    // renseignera ce champ ; null signifie que le joueur n'est pas classé.
+    val pvpLeagueId: String? = null
 )
 
 object DuelCosmeticSnapshotService {
@@ -57,7 +63,15 @@ object DuelCosmeticSnapshotService {
                             row[UserProfile.cardBackId],
                             ProfileCosmeticType.CARD_BACK,
                             ProfileCosmeticCatalog.DEFAULT_CARD_BACK_ID
-                        )
+                        ),
+                        titleId = row[UserProfile.title]
+                            ?.takeIf { it.isNotBlank() } ?: "TITLE_NOVICE",
+                        languageCode = row[UserProfile.language],
+                        pveRank = PlayerProgressionRules.getRank(
+                            PlayerProgressionRules.getLevel(row[UserProfile.xp])
+                        ),
+                        // À raccorder au moteur de ligues lorsqu'il sera défini.
+                        pvpLeagueId = null
                     )
                 }
 
