@@ -198,6 +198,8 @@ object UserService {
                     battleThemeId = profileRow[UserProfile.battleThemeId],
                     cardBackId = profileRow[UserProfile.cardBackId],
                     emoteIds = decodeEmoteWheel(profileRow[UserProfile.emoteWheel]),
+                    shopTutorialStep = profileRow[UserProfile.shopTutorialStep],
+                    starterCosmeticBoosterClaimed = profileRow[UserProfile.starterCosmeticBoosterClaimed],
                 )
             } else {
                 null
@@ -624,6 +626,14 @@ object UserService {
 
                 if (request.musicEnabled != null) {
                     it[musicEnabled] = request.musicEnabled
+                }
+
+                request.shopTutorialStep?.takeIf { it in 0..3 }?.let { step ->
+                    // Aucun gain n'est associé à cette préférence. Le dernier écran
+                    // ne peut être validé que si le joueur a déjà ouvert son pack.
+                    if (step != 3 || profile[UserProfile.starterCosmeticBoosterClaimed]) {
+                        it[shopTutorialStep] = step
+                    }
                 }
 
                 if (request.tutorialEnabled != null) {
