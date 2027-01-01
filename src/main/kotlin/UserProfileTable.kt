@@ -16,6 +16,10 @@ object UserProfile : Table("user_profile") {
     val title = varchar("title", 50).nullable()
     val chosenFaction = varchar("chosen_faction", 30).default("FACTION_HUMAN")
     val tutorialEnabled = bool("tutorial_enabled").default(true)
+    // 0 = bienvenue ; 1 = battle pass ; 2 = attente/explication après booster ; 3 = terminé.
+    val shopTutorialStep = integer("shop_tutorial_step").default(0)
+    // Jamais modifiable depuis les paramètres.
+    val starterCosmeticBoosterClaimed = bool("starter_cosmetic_booster_claimed").default(false)
     val shopPopupEnabled = bool("shop_popup_enabled").default(true)
     val soundEnabled = bool("sound_enabled").default(true)
     val musicEnabled = bool("music_enabled").default(true)

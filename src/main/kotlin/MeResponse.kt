@@ -37,6 +37,8 @@ data class MeResponse(
     val battleThemeId: String = ProfileCosmeticCatalog.DEFAULT_BATTLE_THEME_ID,
     val cardBackId: String = ProfileCosmeticCatalog.DEFAULT_CARD_BACK_ID,
     val emoteIds: List<String?> = ProfileCosmeticCatalog.emptyEmoteWheel(),
+    val shopTutorialStep: Int = 0,
+    val starterCosmeticBoosterClaimed: Boolean = false,
 )
 
 @Serializable
@@ -51,7 +53,7 @@ data class ProgressionLevelResponse(
 data class UpdateProfileRequest(
     val avatar: String? = null,
     val title: String? = null,
-    val language: String?,
+    val language: String? = null,
     val chosenFaction: String? = null,
     val tutorialEnabled: Boolean? = null,
     val shopPopupEnabled: Boolean? = null,
@@ -60,5 +62,7 @@ data class UpdateProfileRequest(
     // null = conserver le choix actuel ; une roue de six null = la vider.
     val battleThemeId: String? = null,
     val cardBackId: String? = null,
-    val emoteIds: List<String?>? = null
+    val emoteIds: List<String?>? = null,
+    // Préférence de lecture, sans récompense ni modification du flag de booster.
+    val shopTutorialStep: Int? = null
 )

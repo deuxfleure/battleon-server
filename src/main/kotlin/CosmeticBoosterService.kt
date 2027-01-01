@@ -37,7 +37,8 @@ data class CosmeticBoosterOpenResult(
     val rewards: List<CosmeticBoosterRewardResponse> = emptyList(),
     val dustRemaining: Int = 0,
     val cosmeticTokensRemaining: Int = 0,
-    val dustEarned: Int = 0
+    val dustEarned: Int = 0,
+    val starterCosmeticBoosterClaimed: Boolean = false
 )
 
 object CosmeticBoosterService {
@@ -105,7 +106,31 @@ object CosmeticBoosterService {
             .map { it[UserProfileCosmetics.cosmeticId] }
             .toSet()
 
-        val rolls = CosmeticBoosterRules.draw(owned)
+        val isTutorialBooster = !profile[UserProfile.starterCosmeticBoosterClaimed]
+        val rolls = if (isTutorialBooster) {
+            ProfileCosmeticCatalog.tutorialBoosterIds.map { id ->
+                val cosmetic = checkNotNull(ProfileCosmeticCatalog.findById(id))
+                if (id in owned) {
+                    // Pour les anciens comptes qui possèdent déjà Coucou (ou un
+                    // skin d'initiation), garder trois récompenses sans doublon.
+                    CosmeticBoosterRoll(
+                        category = cosmetic.type,
+                        rolledRarity = cosmetic.rarity,
+                        kind = CosmeticBoosterRewardKind.DUST,
+                        dust = CosmeticBoosterRules.COMMON_DUST_COMPENSATION
+                    )
+                } else {
+                    CosmeticBoosterRoll(
+                        category = cosmetic.type,
+                        rolledRarity = cosmetic.rarity,
+                        kind = CosmeticBoosterRewardKind.COSMETIC,
+                        cosmetic = cosmetic
+                    )
+                }
+            }
+        } else {
+            CosmeticBoosterRules.draw(owned)
+        }
         val totalDust = rolls.sumOf { it.dust }
         val netDust = dust.toLong() - dustPrice + totalDust
         if (netDust !in 0L..Int.MAX_VALUE.toLong()) {
@@ -135,6 +160,9 @@ object CosmeticBoosterService {
         UserProfile.update({ UserProfile.userAuthId eq userId }) {
             it[UserProfile.dust] = netDust.toInt()
             it[UserProfile.cosmeticTokens] = remainingTokens
+            if (isTutorialBooster) {
+                it[UserProfile.starterCosmeticBoosterClaimed] = true
+            }
         }
 
         val result = CosmeticBoosterOpenResult(
@@ -152,7 +180,8 @@ object CosmeticBoosterService {
             },
             dustRemaining = netDust.toInt(),
             cosmeticTokensRemaining = remainingTokens,
-            dustEarned = totalDust
+            dustEarned = totalDust,
+            starterCosmeticBoosterClaimed = true
         )
 
         UserBoosterPurchases.update({

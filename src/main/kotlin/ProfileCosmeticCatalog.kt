@@ -37,10 +37,30 @@ object ProfileCosmeticCatalog {
     const val DEFAULT_CARD_BACK_ID = "CARD_BACK_DEFAULT"
     const val EMOTE_SLOT_COUNT = 6
     const val EMPTY_EMOTE_WHEEL_JSON = "[null,null,null,null,null,null]"
+    const val TUTORIAL_EMOTE_ID = "EMOTE_HELLO"
 
     fun emptyEmoteWheel(): List<String?> = List(EMOTE_SLOT_COUNT) { null }
 
     private val allCosmetics = listOf(
+        ProfileCosmeticDefinition(
+            id = TUTORIAL_EMOTE_ID,
+            type = ProfileCosmeticType.EMOTE,
+            displayName = "Salut",
+            source = ProfileCosmeticSource.EXCLUSIVE
+        ),
+        // Variantes de base du booster d’initiation, hors tirages aléatoires.
+        ProfileCosmeticDefinition(
+            id = "CARD_BASE_COLLECTOR_HUMAN",
+            type = ProfileCosmeticType.SKIN,
+            displayName = "Le Collecteur — Humain",
+            source = ProfileCosmeticSource.EXCLUSIVE
+        ),
+        ProfileCosmeticDefinition(
+            id = "CARD_BASE_COLLECTOR_DEMON",
+            type = ProfileCosmeticType.SKIN,
+            displayName = "Le Collecteur — Démon",
+            source = ProfileCosmeticSource.EXCLUSIVE
+        ),
         ProfileCosmeticDefinition(
             id = "AVATAR_HUMAN_01",
             type = ProfileCosmeticType.AVATAR,
@@ -277,6 +297,8 @@ object ProfileCosmeticCatalog {
         booster("CARD_ALTER_HEALER_01", ProfileCosmeticType.SKIN, "Le Guérisseur — Alter 01", ProfileCosmeticRarity.COMMON),
         booster("CARD_ALTER_COLLECTOR_01", ProfileCosmeticType.SKIN, "Le Collecteur — Alter 01", ProfileCosmeticRarity.RARE),
         booster("CARD_ALTER_COLLECTOR_02", ProfileCosmeticType.SKIN, "Le Collecteur — Alter 02", ProfileCosmeticRarity.RARE),
+        booster("CARD_ALTER_COLLECTOR_03", ProfileCosmeticType.SKIN, "Le Collecteur — Alter 03", ProfileCosmeticRarity.RARE),
+        booster("CARD_ALTER_COLLECTOR_04", ProfileCosmeticType.SKIN, "Le Collecteur — Alter 04", ProfileCosmeticRarity.RARE),
         // BATTLE_THEME
         booster("BATTLE_THEME_01", ProfileCosmeticType.BATTLE_THEME, "Fond de combat 01", ProfileCosmeticRarity.COMMON),
         booster("BATTLE_THEME_02", ProfileCosmeticType.BATTLE_THEME, "Fond de combat 02", ProfileCosmeticRarity.COMMON),
@@ -289,7 +311,6 @@ object ProfileCosmeticCatalog {
         booster("BATTLE_THEME_09", ProfileCosmeticType.BATTLE_THEME, "Fond de combat 09", ProfileCosmeticRarity.COMMON),
         booster("BATTLE_THEME_10", ProfileCosmeticType.BATTLE_THEME, "Fond de combat 10", ProfileCosmeticRarity.RARE),
         // EMOTE
-        booster("EMOTE_HELLO", ProfileCosmeticType.EMOTE, "Salut", ProfileCosmeticRarity.COMMON),
         booster("EMOTE_KISS", ProfileCosmeticType.EMOTE, "Bisou", ProfileCosmeticRarity.COMMON),
         booster("EMOTE_ANGRY", ProfileCosmeticType.EMOTE, "Colère", ProfileCosmeticRarity.COMMON),
         booster("EMOTE_LAUGH", ProfileCosmeticType.EMOTE, "Rire", ProfileCosmeticRarity.COMMON),
@@ -342,6 +363,13 @@ object ProfileCosmeticCatalog {
             it.source == ProfileCosmeticSource.BOOSTER &&
                     it.id !in defaultUnlockedIds
         }
+
+    // Ordre déterministe de révélation du booster d'initiation.
+    val tutorialBoosterIds = listOf(
+        "CARD_BASE_COLLECTOR_HUMAN",
+        "CARD_BASE_COLLECTOR_DEMON",
+        TUTORIAL_EMOTE_ID
+    )
 
     fun findById(id: String): ProfileCosmeticDefinition? {
         return allCosmetics.find { it.id == id }

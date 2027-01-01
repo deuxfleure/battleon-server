@@ -198,6 +198,8 @@ object UserService {
                     battleThemeId = profileRow[UserProfile.battleThemeId],
                     cardBackId = profileRow[UserProfile.cardBackId],
                     emoteIds = decodeEmoteWheel(profileRow[UserProfile.emoteWheel]),
+                    shopTutorialStep = profileRow[UserProfile.shopTutorialStep],
+                    starterCosmeticBoosterClaimed = profileRow[UserProfile.starterCosmeticBoosterClaimed],
                 )
             } else {
                 null
@@ -276,158 +278,120 @@ object UserService {
         userId: Int,
         rawCode: String
     ): RedeemPromoCodeResponse {
-        val normalizedCode = rawCode
-            .trim()
-            .uppercase()
-            .replace(" ", "")
+        val normalizedCode = rawCode.trim().uppercase().replace(" ", "")
+        fun failure(message: String, error: String) =
+            RedeemPromoCodeResponse(success = false, message = message, error = error)
 
-        if (normalizedCode.isBlank()) {
-            return RedeemPromoCodeResponse(
-                success = false,
-                message = "Code vide",
-                error = "EMPTY_CODE"
-            )
-        }
+        if (normalizedCode.isBlank()) return failure("Code vide", "EMPTY_CODE")
 
         return transaction {
-            val now = System.currentTimeMillis()
-
-            val profile = UserProfile
-                .selectAll()
+            // Même ordre de verrouillage que les achats : profil, puis code.
+            // Le verrou du profil protège aussi les soldes contre les requêtes simultanées.
+            val profile = UserProfile.selectAll()
                 .where { UserProfile.userAuthId eq userId }
+                .forUpdate()
                 .singleOrNull()
-                ?: return@transaction RedeemPromoCodeResponse(
-                    success = false,
-                    message = "Profil introuvable",
-                    error = "PROFILE_NOT_FOUND"
-                )
+                ?: return@transaction failure("Profil introuvable", "PROFILE_NOT_FOUND")
 
-            val codeRow = PromoCodes
-                .selectAll()
+            val codeRow = PromoCodes.selectAll()
                 .where { PromoCodes.code eq normalizedCode }
+                .forUpdate()
                 .singleOrNull()
-                ?: return@transaction RedeemPromoCodeResponse(
-                    success = false,
-                    message = "Code invalide",
-                    error = "INVALID_CODE"
-                )
+                ?: return@transaction failure("Code invalide", "INVALID_CODE")
 
-            if (codeRow[PromoCodes.isUsed]) {
-                return@transaction RedeemPromoCodeResponse(
-                    success = false,
-                    message = "Ce code a déjà été utilisé",
-                    error = "CODE_ALREADY_USED"
-                )
+            val mode = codeRow[PromoCodes.usageMode]
+            if (mode != "SINGLE_USE" && mode != "ONCE_PER_ACCOUNT") {
+                return@transaction failure("Code mal configuré", "INVALID_REWARD_CONFIGURATION")
+            }
+            val codeId = codeRow[PromoCodes.id]
+            val now = System.currentTimeMillis()
+            // Pour un code partagé, isUsed reste false ; true permet néanmoins de le désactiver.
+            if (codeRow[PromoCodes.isUsed] ||
+                (mode == "ONCE_PER_ACCOUNT" && PromoCodeRedemptions.selectAll().where {
+                    (PromoCodeRedemptions.promoCodeId eq codeId) and
+                            (PromoCodeRedemptions.userAuthId eq userId)
+                }.count() > 0)
+            ) {
+                return@transaction failure("Ce code a déjà été utilisé", "CODE_ALREADY_USED")
             }
 
-            val expiresAtMillis = codeRow[PromoCodes.expiresAtMillis]
-            if (expiresAtMillis != null && expiresAtMillis < now) {
-                return@transaction RedeemPromoCodeResponse(
-                    success = false,
-                    message = "Ce code a expiré",
-                    error = "CODE_EXPIRED"
-                )
+            val expires = codeRow[PromoCodes.expiresAtMillis]
+            if (expires != null && expires <= now) {
+                return@transaction failure("Ce code a expiré", "CODE_EXPIRED")
             }
 
             val rewardType = codeRow[PromoCodes.rewardType].uppercase()
             val rewardValue = codeRow[PromoCodes.rewardValue]
             val rewardAmount = codeRow[PromoCodes.rewardAmount]
 
+            // Les validations retournent avant toute écriture ; chaque branche qui
+            // écrit poursuit ensuite jusqu'à l'enregistrement de l'utilisation.
             val rewardText = when (rewardType) {
-                "GEMS" -> {
-                    val amount = rewardAmount ?: return@transaction RedeemPromoCodeResponse(
-                        success = false,
-                        message = "Code mal configuré",
-                        error = "INVALID_REWARD_CONFIGURATION"
-                    )
-
-                    UserProfile.update({ UserProfile.userAuthId eq userId }) {
-                        it[gems] = profile[UserProfile.gems] + amount
+                "GEMS", "DUST", "COSMETIC_TOKEN" -> {
+                    val amount = rewardAmount?.takeIf { it > 0 }
+                        ?: return@transaction failure("Code mal configuré", "INVALID_REWARD_CONFIGURATION")
+                    val column = when (rewardType) {
+                        "GEMS" -> UserProfile.gems
+                        "DUST" -> UserProfile.dust
+                        else -> UserProfile.cosmeticTokens
                     }
-
-                    "$amount gemmes"
+                    val balance = profile[column].toLong() + amount
+                    if (balance !in 0L..Int.MAX_VALUE.toLong()) {
+                        return@transaction failure("Solde invalide", "INVALID_REWARD_CONFIGURATION")
+                    }
+                    check(UserProfile.update({ UserProfile.userAuthId eq userId }) {
+                        it[column] = balance.toInt()
+                    } == 1)
+                    when (rewardType) {
+                        "GEMS" -> "$amount gemmes"
+                        "DUST" -> "$amount poussières"
+                        else -> if (amount == 1) "1 jeton cosmétique" else "$amount jetons cosmétiques"
+                    }
                 }
-
-                "DUST" -> {
-                    val amount = rewardAmount ?: return@transaction RedeemPromoCodeResponse(
-                        success = false,
-                        message = "Code mal configuré",
-                        error = "INVALID_REWARD_CONFIGURATION"
-                    )
-
-                    UserProfile.update({ UserProfile.userAuthId eq userId }) {
-                        it[dust] = profile[UserProfile.dust] + amount
+                "AVATAR", "TITLE" -> {
+                    val cosmeticId = rewardValue?.takeIf { it.isNotBlank() }
+                        ?: return@transaction failure("Code mal configuré", "INVALID_REWARD_CONFIGURATION")
+                    val type = if (rewardType == "AVATAR") ProfileCosmeticType.AVATAR
+                    else ProfileCosmeticType.TITLE
+                    if (type == ProfileCosmeticType.AVATAR &&
+                        ProfileCosmeticCatalog.findById(cosmeticId)?.type != type) {
+                        return@transaction failure("Cosmétique inconnu ou retiré", "INVALID_REWARD_CONFIGURATION")
                     }
-
-                    "$amount poussières"
-                }
-
-                "AVATAR" -> {
-                    val cosmeticId = rewardValue ?: return@transaction RedeemPromoCodeResponse(
-                        success = false,
-                        message = "Code mal configuré",
-                        error = "INVALID_REWARD_CONFIGURATION"
-                    )
-
-                    if (ProfileCosmeticCatalog.findById(cosmeticId)?.type != ProfileCosmeticType.AVATAR) {
-                        return@transaction RedeemPromoCodeResponse(
-                            success = false,
-                            message = "Avatar inconnu ou retiré",
-                            error = "INVALID_REWARD_CONFIGURATION"
-                        )
+                    val alreadyOwned = UserProfileCosmetics.selectAll().where {
+                        (UserProfileCosmetics.userAuthId eq userId) and
+                                (UserProfileCosmetics.cosmeticId eq cosmeticId)
+                    }.count() > 0
+                    if (alreadyOwned) {
+                        return@transaction failure("Cosmétique déjà possédé", "COSMETIC_ALREADY_OWNED")
                     }
-
                     UserProfileCosmetics.insert {
                         it[UserProfileCosmetics.userAuthId] = userId
                         it[UserProfileCosmetics.cosmeticId] = cosmeticId
-                        it[UserProfileCosmetics.cosmeticType] = "AVATAR"
+                        it[UserProfileCosmetics.cosmeticType] = type.name
                         it[UserProfileCosmetics.unlockedAtMillis] = now
                     }
-
-                    "Avatar débloqué : $cosmeticId"
+                    if (type == ProfileCosmeticType.AVATAR) "Avatar débloqué : $cosmeticId"
+                    else "Titre débloqué : $cosmeticId"
                 }
-
-                "TITLE" -> {
-                    val cosmeticId = rewardValue ?: return@transaction RedeemPromoCodeResponse(
-                        success = false,
-                        message = "Code mal configuré",
-                        error = "INVALID_REWARD_CONFIGURATION"
-                    )
-
-                    UserProfileCosmetics.insert {
-                        it[UserProfileCosmetics.userAuthId] = userId
-                        it[UserProfileCosmetics.cosmeticId] = cosmeticId
-                        it[UserProfileCosmetics.cosmeticType] = "TITLE"
-                        it[UserProfileCosmetics.unlockedAtMillis] = now
-                    }
-
-                    "Titre débloqué : $cosmeticId"
-                }
-
-                else -> {
-                    return@transaction RedeemPromoCodeResponse(
-                        success = false,
-                        message = "Type de récompense inconnu",
-                        error = "UNKNOWN_REWARD_TYPE"
-                    )
-                }
+                else -> return@transaction failure("Type de récompense inconnu", "UNKNOWN_REWARD_TYPE")
             }
 
-            val markedAsUsed = PromoCodes.update({
-                (PromoCodes.code eq normalizedCode) and
-                        (PromoCodes.isUsed eq false)
-            }) {
-                it[isUsed] = true
-                it[usedByUserAuthId] = userId
-                it[usedAtMillis] = now
-            } > 0
-
-            if (!markedAsUsed) {
-                return@transaction RedeemPromoCodeResponse(
-                    success = false,
-                    message = "Ce code a déjà été utilisé",
-                    error = "CODE_ALREADY_USED"
-                )
+            // Une exception après le crédit annule la transaction entière.
+            // Ne jamais retourner un échec métier après avoir écrit la récompense.
+            if (mode == "SINGLE_USE") {
+                check(PromoCodes.update({
+                    (PromoCodes.id eq codeId) and (PromoCodes.isUsed eq false)
+                }) {
+                    it[isUsed] = true
+                    it[usedByUserAuthId] = userId
+                    it[usedAtMillis] = now
+                } == 1) { "PROMO_CODE_REDEMPTION_CONFLICT" }
+            } else {
+                PromoCodeRedemptions.insert {
+                    it[PromoCodeRedemptions.promoCodeId] = codeId
+                    it[PromoCodeRedemptions.userAuthId] = userId
+                    it[PromoCodeRedemptions.redeemedAtMillis] = now
+                }
             }
 
             RedeemPromoCodeResponse(
@@ -662,6 +626,14 @@ object UserService {
 
                 if (request.musicEnabled != null) {
                     it[musicEnabled] = request.musicEnabled
+                }
+
+                request.shopTutorialStep?.takeIf { it in 0..3 }?.let { step ->
+                    // Aucun gain n'est associé à cette préférence. Le dernier écran
+                    // ne peut être validé que si le joueur a déjà ouvert son pack.
+                    if (step != 3 || profile[UserProfile.starterCosmeticBoosterClaimed]) {
+                        it[shopTutorialStep] = step
+                    }
                 }
 
                 if (request.tutorialEnabled != null) {

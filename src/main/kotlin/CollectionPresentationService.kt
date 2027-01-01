@@ -12,13 +12,17 @@ data class CollectionSkinRequest(val cardId: String, val skinId: String? = null)
 
 /** Métadonnées purement visuelles, sans modifier les règles de combat. */
 object CollectionPresentationService {
-    // Un alter appartient à UNE carte précise, jamais au Recycleur par équivalence.
+    // Une variante ou un alter appartient à UNE carte précise, jamais au Recycleur par équivalence.
     private val skinTargets = mapOf(
         "CARD_ALTER_CURSED_01" to CardId.CURSED,
         "CARD_ALTER_WARRIOR_01" to CardId.WARRIOR,
         "CARD_ALTER_HEALER_01" to CardId.HEALER,
         "CARD_ALTER_COLLECTOR_01" to CardId.COLLECTOR,
-        "CARD_ALTER_COLLECTOR_02" to CardId.COLLECTOR
+        "CARD_ALTER_COLLECTOR_02" to CardId.COLLECTOR,
+        "CARD_ALTER_COLLECTOR_03" to CardId.COLLECTOR,
+        "CARD_ALTER_COLLECTOR_04" to CardId.COLLECTOR,
+        "CARD_BASE_COLLECTOR_HUMAN" to CardId.COLLECTOR,
+        "CARD_BASE_COLLECTOR_DEMON" to CardId.COLLECTOR
     )
 
     fun getCollection(userId: Int): List<PlayerCollectionCard> {
