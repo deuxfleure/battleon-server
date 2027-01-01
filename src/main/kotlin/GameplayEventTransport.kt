@@ -334,6 +334,17 @@ object GameplayEventTransport {
                     resolved.previousDiscardTop?.let { putPublicCard("previousDiscardTop", it) }
                 }
             }
+            is GameplayEventPayload.CoinFlipResolved -> {
+                type = "COIN_FLIP_RESOLVED"
+                payload = buildJsonObject {
+                    put("owner", resolved.owner.name)
+                    put("sourceCardId", resolved.sourceCardId.name)
+                    put("chosenFace", resolved.chosenFace.name)
+                    put("naturalResult", resolved.naturalResult.name)
+                    put("finalFace", resolved.finalFace.name)
+                    put("isSuccess", resolved.isSuccess)
+                }
+            }
             is GameplayEventPayload.EmoteSent -> {
                 type = "EMOTE_SENT"
                 payload = buildJsonObject {

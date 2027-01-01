@@ -65,8 +65,22 @@ object CoinFlipManager {
             isSuccess = finalFace == chosenFace
         )
 
-        return game.copy(
+        // Conserver l'historique dédié pour les appelants (Moucheron,
+        // IA, futur haut fait). Un seul tirage, aucun changement de probabilité.
+        val updatedGame = game.copy(
             coinFlipEvents = game.coinFlipEvents + event
+        )
+        // Dans le journal commun AVANT que l'appelant applique ses effets.
+        return GameplayEventManager.record(
+            game = updatedGame,
+            payload = GameplayEventPayload.CoinFlipResolved(
+                owner = event.owner,
+                sourceCardId = event.sourceCardId,
+                chosenFace = event.chosenFace,
+                naturalResult = event.naturalResult,
+                finalFace = event.finalFace,
+                isSuccess = event.isSuccess
+            )
         )
     }
 }

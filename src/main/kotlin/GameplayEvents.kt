@@ -260,6 +260,18 @@ sealed class GameplayEventPayload {
         val previousDiscardTop: Card? = null
     ) : GameplayEventPayload()
 
+    /** Résultat du tirage déjà résolu, avant toute conséquence du choix. */
+    @Serializable
+    @SerialName("COIN_FLIP_RESOLVED")
+    data class CoinFlipResolved(
+        val owner: ChoiceOwner,
+        val sourceCardId: CardId,
+        val chosenFace: CoinFace,
+        val naturalResult: CoinFlipResult,
+        val finalFace: CoinFace,
+        val isSuccess: Boolean
+    ) : GameplayEventPayload()
+
     /** Événement cosmétique uniquement : aucune règle ou ressource n'est modifiée. */
     @Serializable
     @SerialName("EMOTE_SENT")
