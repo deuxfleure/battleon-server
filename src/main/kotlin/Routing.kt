@@ -297,9 +297,21 @@ fun Application.configureRouting() {
                 val principal = call.principal<JWTPrincipal>()
                 val userId = principal!!.payload.getClaim("userId").asInt()
 
-                val collection = UserService.getPlayerCollection(userId)
+                val collection = CollectionPresentationService.getCollection(userId)
 
                 call.respond(mapOf("cards" to collection))
+            }
+
+            post("/collection/skin") {
+                val principal = call.principal<JWTPrincipal>()
+                val userId = principal!!.payload.getClaim("userId").asInt()
+                val request = call.receive<CollectionSkinRequest>()
+                val error = CollectionPresentationService.setSkin(userId, request)
+                if (error != null) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to error))
+                } else {
+                    call.respond(mapOf("cards" to CollectionPresentationService.getCollection(userId)))
+                }
             }
 
 

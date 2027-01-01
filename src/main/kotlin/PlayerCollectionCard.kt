@@ -13,4 +13,7 @@ data class PlayerCollectionCard(
     val cost: Int = 0,
     val power: Int = 0,
     val faction: String? = null,
+    val category: String = "",
+    val rarity: String = "NONE",
+    val availableSkinIds: List<String> = emptyList(),
 )
