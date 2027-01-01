@@ -25,7 +25,7 @@ object CollectionPresentationService {
         "CARD_BASE_COLLECTOR_DEMON" to CardId.COLLECTOR
     )
 
-    private fun supportsCard(skinId: String, cardId: String): Boolean {
+    internal fun supportsCard(skinId: String, cardId: String): Boolean {
         val target = skinTargets[skinId] ?: return false
         return target.name == cardId ||
                 (target == CardId.COLLECTOR && cardId == CardId.COLLECTOR_RECYCLE.name)

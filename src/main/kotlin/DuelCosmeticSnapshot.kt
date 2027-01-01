@@ -1,6 +1,7 @@
 package com.battleon
 
 import kotlinx.serialization.Serializable
+import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 
@@ -16,7 +17,9 @@ data class DuelCosmeticSnapshot(
     val pveRank: Int? = null,
     // Identifiant stable, jamais un libellé traduit. Le futur moteur de ligues
     // renseignera ce champ ; null signifie que le joueur n'est pas classé.
-    val pvpLeagueId: String? = null
+    val pvpLeagueId: String? = null,
+    // Uniquement les choix équipés, pas l’inventaire cosmétique du joueur.
+    val cardSkinIds: Map<String, String> = emptyMap()
 )
 
 object DuelCosmeticSnapshotService {
@@ -71,7 +74,8 @@ object DuelCosmeticSnapshotService {
                             PlayerProgressionRules.getLevel(row[UserProfile.xp])
                         ),
                         // À raccorder au moteur de ligues lorsqu'il sera défini.
-                        pvpLeagueId = null
+                        pvpLeagueId = null,
+                        cardSkinIds = loadEquippedSkins(userId)
                     )
                 }
 
@@ -82,6 +86,30 @@ object DuelCosmeticSnapshotService {
             System.err.println("[WARNING][DUEL_COSMETICS] Snapshot unavailable: ${e.javaClass.simpleName}")
             DuelCosmeticSnapshot() to DuelCosmeticSnapshot()
         }
+    }
+
+    /** Dans la transaction de capture ; aucune lecture supplémentaire pendant le duel. */
+    private fun loadEquippedSkins(userId: Int): Map<String, String> {
+        val owned = UserProfileCosmetics.selectAll().where {
+            (UserProfileCosmetics.userAuthId eq userId) and
+                    (UserProfileCosmetics.cosmeticType eq ProfileCosmeticType.SKIN.name)
+        }.map { it[UserProfileCosmetics.cosmeticId] }.toSet()
+
+        if (owned.isEmpty()) return emptyMap()
+
+        return UserCardCollection.selectAll().where {
+            UserCardCollection.userAuthId eq userId
+        }.mapNotNull { row ->
+            val cardId = row[UserCardCollection.cardId]
+            val skinId = row[UserCardCollection.selectedSkinId] ?: return@mapNotNull null
+            if (skinId in owned &&
+                ProfileCosmeticCatalog.findById(skinId)?.type == ProfileCosmeticType.SKIN &&
+                CollectionPresentationService.supportsCard(skinId, cardId)
+            ) {
+                // Collecteur et Recycleur : deux choix indépendants.
+                cardId to skinId
+            } else null
+        }.toMap()
     }
 
     private fun validId(id: String?, type: ProfileCosmeticType, fallback: String): String {
