@@ -18,6 +18,8 @@ object PromoCodes : Table("promo_codes") {
     // Pour GEMS / DUST : quantité
     val rewardAmount = integer("reward_amount").nullable()
 
+    // Les anciens codes restent à usage unique global.
+    val usageMode = varchar("usage_mode", 20).default("SINGLE_USE")
     val isUsed = bool("is_used").default(false)
     val usedByUserAuthId = integer("used_by_user_auth_id").nullable()
     val usedAtMillis = long("used_at_millis").nullable()
@@ -26,4 +28,13 @@ object PromoCodes : Table("promo_codes") {
     val createdAtMillis = long("created_at_millis")
 
     override val primaryKey = PrimaryKey(id)
+}
+
+// Historique individuel pour les codes utilisables une fois par compte.
+object PromoCodeRedemptions : Table("promo_code_redemptions") {
+    val promoCodeId = integer("promo_code_id")
+    val userAuthId = integer("user_auth_id")
+    val redeemedAtMillis = long("redeemed_at_millis")
+
+    override val primaryKey = PrimaryKey(promoCodeId, userAuthId)
 }
