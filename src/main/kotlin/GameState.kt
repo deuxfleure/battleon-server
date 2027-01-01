@@ -607,6 +607,9 @@ data class GameState(
     val playerCosmetics: DuelCosmeticSnapshot? = null,
     val opponentCosmetics: DuelCosmeticSnapshot? = null,
 
+    val playerEmoteAvailableAtMillis: Long = 0L,
+    val opponentEmoteAvailableAtMillis: Long = 0L,
+
 )
 
 @Serializable

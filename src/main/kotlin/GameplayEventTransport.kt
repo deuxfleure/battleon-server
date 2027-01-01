@@ -334,6 +334,13 @@ object GameplayEventTransport {
                     resolved.previousDiscardTop?.let { putPublicCard("previousDiscardTop", it) }
                 }
             }
+            is GameplayEventPayload.EmoteSent -> {
+                type = "EMOTE_SENT"
+                payload = buildJsonObject {
+                    put("owner", resolved.owner.name)
+                    put("emoteId", resolved.emoteId)
+                }
+            }
             is GameplayEventPayload.GameFinished -> {
                 type = "GAME_FINISHED"
                 payload = buildJsonObject {

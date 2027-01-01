@@ -1,6 +1,8 @@
 package com.battleon
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.decodeFromString
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
@@ -19,7 +21,8 @@ data class DuelCosmeticSnapshot(
     // renseignera ce champ ; null signifie que le joueur n'est pas classé.
     val pvpLeagueId: String? = null,
     // Uniquement les choix équipés, pas l’inventaire cosmétique du joueur.
-    val cardSkinIds: Map<String, String> = emptyMap()
+    val cardSkinIds: Map<String, String> = emptyMap(),
+    val emoteIds: List<String?> = ProfileCosmeticCatalog.emptyEmoteWheel()
 )
 
 object DuelCosmeticSnapshotService {
@@ -75,7 +78,8 @@ object DuelCosmeticSnapshotService {
                         ),
                         // À raccorder au moteur de ligues lorsqu'il sera défini.
                         pvpLeagueId = null,
-                        cardSkinIds = loadEquippedSkins(userId)
+                        cardSkinIds = loadEquippedSkins(userId),
+                        emoteIds = loadEquippedEmotes(userId, row[UserProfile.emoteWheel])
                     )
                 }
 
@@ -110,6 +114,25 @@ object DuelCosmeticSnapshotService {
                 cardId to skinId
             } else null
         }.toMap()
+    }
+
+    private fun loadEquippedEmotes(userId: Int, raw: String): List<String?> {
+        val slots = runCatching { Json.decodeFromString<List<String?>>(raw) }.getOrNull()
+            ?.takeIf { it.size == ProfileCosmeticCatalog.EMOTE_SLOT_COUNT }
+            ?: return ProfileCosmeticCatalog.emptyEmoteWheel()
+        if (slots.none { it != null }) return slots
+        val owned = UserProfileCosmetics.selectAll().where {
+            (UserProfileCosmetics.userAuthId eq userId) and
+                    (UserProfileCosmetics.cosmeticType eq ProfileCosmeticType.EMOTE.name)
+        }.map { it[UserProfileCosmetics.cosmeticId] }.toSet()
+        val seen = mutableSetOf<String>()
+        return slots.map { id ->
+            id?.takeIf {
+                it in owned &&
+                        ProfileCosmeticCatalog.findById(it)?.type == ProfileCosmeticType.EMOTE &&
+                        seen.add(it)
+            }
+        }
     }
 
     private fun validId(id: String?, type: ProfileCosmeticType, fallback: String): String {

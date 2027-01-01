@@ -1009,6 +1009,15 @@ object GameManager {
         }
     }
 
+    fun sendEmote(gameId: String, userId: Int, emoteId: String): DuelEmoteSendResult =
+        withGameLock(gameId) {
+            val game = games[gameId]
+                ?: return@withGameLock DuelEmoteSendResult.Rejected(DuelEmoteRejection.GAME_NOT_FOUND)
+            val result = DuelEmoteService.send(game, userId, emoteId, System.currentTimeMillis())
+            if (result is DuelEmoteSendResult.Accepted) storeGameState(gameId, result.game)
+            result
+        }
+
     fun getGame(gameId: String): GameState? {
         val game = games[gameId] ?: return null
         return withAmbushAvailability(game)

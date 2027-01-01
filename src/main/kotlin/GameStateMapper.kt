@@ -97,8 +97,13 @@ object GameStateMapper {
 
             playerUserId = state.playerUserId,
             opponentUserId = state.opponentUserId,
-            playerCosmetics = state.playerCosmetics,
-            opponentCosmetics = state.opponentCosmetics,
+            // Le joueur ne découvre les emotes adverses qu'à leur envoi.
+            playerCosmetics = if (isPlayer) state.playerCosmetics else
+                state.playerCosmetics?.copy(emoteIds = ProfileCosmeticCatalog.emptyEmoteWheel()),
+            opponentCosmetics = if (!isPlayer) state.opponentCosmetics else
+                state.opponentCosmetics?.copy(emoteIds = ProfileCosmeticCatalog.emptyEmoteWheel()),
+            emoteAvailableAtMillis = if (isPlayer) state.playerEmoteAvailableAtMillis
+            else state.opponentEmoteAvailableAtMillis,
 
             // =============================================
             // 6. RESSOURCES PRINCIPALES

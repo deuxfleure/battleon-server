@@ -260,6 +260,14 @@ sealed class GameplayEventPayload {
         val previousDiscardTop: Card? = null
     ) : GameplayEventPayload()
 
+    /** Événement cosmétique uniquement : aucune règle ou ressource n'est modifiée. */
+    @Serializable
+    @SerialName("EMOTE_SENT")
+    data class EmoteSent(
+        val owner: ChoiceOwner,
+        val emoteId: String
+    ) : GameplayEventPayload()
+
     @Serializable
     @SerialName("GAME_FINISHED")
     data class GameFinished(

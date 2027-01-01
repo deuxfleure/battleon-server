@@ -803,6 +803,36 @@ fun Application.configureRouting() {
                 call.respondDuelState(checkedGameState, userId)
             }
 
+            post("/duel/{gameId}/emote/{emoteId}") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                if (userId == null) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "UNAUTHENTICATED"))
+                    return@post
+                }
+                val gameId = call.parameters["gameId"]
+                val emoteId = call.parameters["emoteId"]
+                if (gameId.isNullOrBlank() || emoteId.isNullOrBlank()) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "MISSING_EMOTE"))
+                    return@post
+                }
+
+                // L'autorisation et le cooldown sont contrôlés sous le verrou
+                // dans GameManager, pas à partir d'un état fourni par le client.
+                when (val result = GameManager.sendEmote(gameId, userId, emoteId)) {
+                    is DuelEmoteSendResult.Accepted -> call.respondDuelState(result.game, userId)
+                    is DuelEmoteSendResult.Rejected -> {
+                        val status = when (result.reason) {
+                            DuelEmoteRejection.GAME_NOT_FOUND -> HttpStatusCode.NotFound
+                            DuelEmoteRejection.NOT_PART_OF_GAME,
+                            DuelEmoteRejection.NOT_EQUIPPED -> HttpStatusCode.Forbidden
+                            DuelEmoteRejection.NOT_AVAILABLE -> HttpStatusCode.Conflict
+                            DuelEmoteRejection.COOLDOWN -> HttpStatusCode.TooManyRequests
+                        }
+                        call.respond(status, mapOf("error" to result.reason.name))
+                    }
+                }
+            }
+
             post("/duel/{gameId}/advance") {
                 val principal = call.principal<JWTPrincipal>()
                 val userId = principal!!.payload.getClaim("userId").asInt()

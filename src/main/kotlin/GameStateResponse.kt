@@ -288,5 +288,7 @@ data class GameStateResponse(
 
     // Cosmétiques équipés à la création de la partie, ordre serveur.
     val playerCosmetics: DuelCosmeticSnapshot? = null,
-    val opponentCosmetics: DuelCosmeticSnapshot? = null
+    val opponentCosmetics: DuelCosmeticSnapshot? = null,
+    // Délai du destinataire uniquement, exprimé en heure serveur.
+    val emoteAvailableAtMillis: Long = 0L
 )
