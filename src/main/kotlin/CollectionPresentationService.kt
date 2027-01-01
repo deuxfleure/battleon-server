@@ -12,7 +12,7 @@ data class CollectionSkinRequest(val cardId: String, val skinId: String? = null)
 
 /** Métadonnées purement visuelles, sans modifier les règles de combat. */
 object CollectionPresentationService {
-    // Une variante ou un alter appartient à UNE carte précise, jamais au Recycleur par équivalence.
+    // Chaque skin cible une famille visuelle. Le Recycleur partage la famille du Collecteur.
     private val skinTargets = mapOf(
         "CARD_ALTER_CURSED_01" to CardId.CURSED,
         "CARD_ALTER_WARRIOR_01" to CardId.WARRIOR,
@@ -24,6 +24,12 @@ object CollectionPresentationService {
         "CARD_BASE_COLLECTOR_HUMAN" to CardId.COLLECTOR,
         "CARD_BASE_COLLECTOR_DEMON" to CardId.COLLECTOR
     )
+
+    private fun supportsCard(skinId: String, cardId: String): Boolean {
+        val target = skinTargets[skinId] ?: return false
+        return target.name == cardId ||
+                (target == CardId.COLLECTOR && cardId == CardId.COLLECTOR_RECYCLE.name)
+    }
 
     fun getCollection(userId: Int): List<PlayerCollectionCard> {
         val cards = UserService.getPlayerCollection(userId)
@@ -39,9 +45,9 @@ object CollectionPresentationService {
             it.id.name to CardCatalog.getCollectionCategory(it.id)
         }
         return cards.map { card ->
-            val available = skinTargets.filter { (id, target) ->
-                id in ownedSkins && target.name == card.cardId
-            }.keys.sorted()
+            val available = skinTargets.keys.filter { id ->
+                id in ownedSkins && supportsCard(id, card.cardId)
+            }.sorted()
             card.copy(
                 category = categoryById[card.cardId].orEmpty(),
                 rarity = when (card.cardId) {
@@ -60,7 +66,7 @@ object CollectionPresentationService {
             ?: return@transaction "UNKNOWN_CARD"
         val skinId = request.skinId
         if (skinId != null && (
-                    skinTargets[skinId] != card.id ||
+                    !supportsCard(skinId, card.id.name) ||
                             ProfileCosmeticCatalog.findById(skinId)?.type != ProfileCosmeticType.SKIN
                     )) return@transaction "INVALID_SKIN_FOR_CARD"
 
