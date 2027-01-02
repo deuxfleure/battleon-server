@@ -6,6 +6,59 @@ object GameStateMapper {
     // CONVERSION DE L'ÉTAT DE PARTIE
     // =====================================================
 
+    /**
+     * Valeur publique de la carte révélée : même calcul que le moteur.
+     * Aucun effet n'est exécuté et aucun état de jeu n'est modifié ici.
+     * Après le combat, conserver la force qui a effectivement servi à
+     * sa résolution, même si les bonus sont déjà consommés.
+     */
+    private fun displayPower(state: GameState, isPlayer: Boolean): Int? {
+        val revealed = if (isPlayer) state.lastPlayerCard else state.lastOpponentCard
+        val displayed = if (isPlayer) state.playerDisplayedTurnCard else state.opponentDisplayedTurnCard
+
+        val combatResolved = when (state.phase) {
+            TurnPhase.AMBUSH_BEFORE_POST_COMBAT,
+            TurnPhase.POST_COMBAT,
+            TurnPhase.COMBAT_CLEANUP,
+            TurnPhase.AMBUSH_BEFORE_SHOP,
+            TurnPhase.SHOP_RESOLUTION,
+            TurnPhase.END_TURN -> true
+            // Une victoire immédiate pendant les dégâts de combat peut
+            // terminer la partie sans ouvrir la phase suivante.
+            TurnPhase.COMBAT -> state.isFinished && state.combatResult.winner != null
+            else -> false
+        }
+
+        if (combatResolved) {
+            val card = revealed ?: displayed ?: return null
+            if (state.combatCancelledByDodge) return null
+            val power = if (isPlayer) state.playerEffectivePower else state.opponentEffectivePower
+            // Les valeurs de combat à 0 après ESQUIVE ne sont pas un malus.
+            // Seul l'oeuf peut réellement avoir une force effective de 0.
+            if (power == 0 && card.id != CardId.OEUFDARAIGNEE) return null
+            return power
+        }
+
+        return when (state.phase) {
+            TurnPhase.REVEAL,
+            TurnPhase.AMBUSH_BEFORE_EFFECTS,
+            TurnPhase.EFFECTS,
+            TurnPhase.AMBUSH_BEFORE_COMBAT,
+            TurnPhase.COMBAT -> {
+                val card = revealed ?: return null
+                CardEffectManager.getEffectivePower(
+                    game = state,
+                    card = card,
+                    ownerGold = if (isPlayer) state.playerGold else state.opponentGold,
+                    nextCardPowerBonus = if (isPlayer) state.playerCurrentCardPowerBonus
+                    else state.opponentCurrentCardPowerBonus,
+                    isPlayer = isPlayer
+                )
+            }
+            else -> null
+        }
+    }
+
     fun toResponse(
         game: GameState,
         userId: Int,
@@ -184,6 +237,8 @@ object GameStateMapper {
 
             playerEffectivePower = state.playerEffectivePower,
             opponentEffectivePower = state.opponentEffectivePower,
+            playerLivePower = displayPower(state, isPlayer = true),
+            opponentLivePower = displayPower(state, isPlayer = false),
 
             // =============================================
             // 12. ANIMATIONS DE COMBAT

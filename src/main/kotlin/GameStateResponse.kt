@@ -200,6 +200,10 @@ data class GameStateResponse(
     val playerEffectivePower: Int,
     val opponentEffectivePower: Int,
 
+    // Force de présentation, indépendante du résultat de combat mémorisé.
+    val playerLivePower: Int? = null,
+    val opponentLivePower: Int? = null,
+
     // =====================================================
     // 12. ANIMATIONS DE COMBAT
     // =====================================================
